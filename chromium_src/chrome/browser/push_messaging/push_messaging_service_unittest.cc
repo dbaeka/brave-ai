@@ -36,9 +36,7 @@
   DISABLED_GetSubscriptionPersistsUserVisibleOnlyFalse
 #endif  // BUILDFLAG(IS_MAC)
 
-#define TestingProfile BraveTestingProfile
 #include <chrome/browser/push_messaging/push_messaging_service_unittest.cc>
-#undef TestingProfile
 
 #if BUILDFLAG(IS_MAC)
 #undef GetSubscriptionPersistsUserVisibleOnlyFalse
