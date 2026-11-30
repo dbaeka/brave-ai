@@ -61,6 +61,9 @@ def GenTests(api: TEST_DEPS):
         api.properties.environ(
             ANTHROPIC_DEFAULT_OPUS_MODEL='opus-profile',
             ANTHROPIC_DEFAULT_SONNET_MODEL='sonnet-profile',
+            AWS_BEARER_TOKEN_BEDROCK='bedrock-api-key-test',
+            CLAUDE_CODE_USE_BEDROCK='1',
+            AWS_REGION='us-west-2',
         ),
         api.claude_cli.prompt_matches('claude', r'Fix the build\..*`src`\.'),
         api.post_process(post_process.StatusSuccess),

@@ -1,0 +1,20 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+syntax = "proto3";
+
+package recipes.brave.bedrock.mint_token;
+
+message InputProperties {
+  // The AWS profile, else the usual `AWS_PROFILE`.
+  string profile = 1;
+
+  // The region the key is valid in, else the profile's.
+  string region = 2;
+
+  // The key's requested lifetime in seconds, at most 12 hours; empty means
+  // 12 hours.
+  int32 expires_seconds = 3;
+}

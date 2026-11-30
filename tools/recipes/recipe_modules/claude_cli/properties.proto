@@ -13,4 +13,11 @@ message EnvProperties {
   // default model for the alias.
   string ANTHROPIC_DEFAULT_OPUS_MODEL = 1;
   string ANTHROPIC_DEFAULT_SONNET_MODEL = 2;
+
+  // How Claude reaches Bedrock, as it reads them itself: the key (see the
+  // `aws` module's `bedrock_token`, a secret that lasts at most 12 hours), the
+  // switch to Bedrock and the region. All empty means Claude's own sign-in.
+  string AWS_BEARER_TOKEN_BEDROCK = 3;
+  string CLAUDE_CODE_USE_BEDROCK = 4;
+  string AWS_REGION = 5;
 }

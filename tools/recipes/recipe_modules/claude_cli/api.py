@@ -45,6 +45,15 @@ class ClaudeCliApi(RecipeApi):
             'opus': env_properties.ANTHROPIC_DEFAULT_OPUS_MODEL,
             'sonnet': env_properties.ANTHROPIC_DEFAULT_SONNET_MODEL,
         }
+        # Passed on to the step as they are, for Claude to read.
+        self._bedrock = {
+            name: getattr(env_properties, name)
+            for name in (
+                'AWS_BEARER_TOKEN_BEDROCK',
+                'CLAUDE_CODE_USE_BEDROCK',
+                'AWS_REGION',
+            )
+        }
 
     def run(
         self,
@@ -128,6 +137,7 @@ class ClaudeCliApi(RecipeApi):
             # over to commands that assume they run there.
             'CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR': '1',
         }
+        env.update({k: v for k, v in self._bedrock.items() if v})
         for alias, resolved in self._models.items():
             if resolved:
                 env[f'ANTHROPIC_DEFAULT_{alias.upper()}_MODEL'] = resolved

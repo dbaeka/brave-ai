@@ -52,9 +52,12 @@
     "env": {
       "ANTHROPIC_DEFAULT_OPUS_MODEL": "opus-profile",
       "ANTHROPIC_DEFAULT_SONNET_MODEL": "sonnet-profile",
+      "AWS_BEARER_TOKEN_BEDROCK": "bedrock-api-key-test",
+      "AWS_REGION": "us-west-2",
       "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR": "1",
       "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0",
-      "CLAUDE_CODE_TMPDIR": "[WORKSPACE]/rc/tmp"
+      "CLAUDE_CODE_TMPDIR": "[WORKSPACE]/rc/tmp",
+      "CLAUDE_CODE_USE_BEDROCK": "1"
     },
     "name": "claude"
   },

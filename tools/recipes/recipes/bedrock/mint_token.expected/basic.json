@@ -1,0 +1,34 @@
+[
+  {
+    "cmd": [
+      "git",
+      "clone",
+      "--depth",
+      "1",
+      "https://chromium.googlesource.com/chromium/tools/depot_tools",
+      "[WORKSPACE]/b/src/third_party/depot_tools"
+    ],
+    "name": "clone depot_tools"
+  },
+  {
+    "cmd": [
+      "gclient"
+    ],
+    "name": "verify gclient"
+  },
+  {
+    "cmd": [
+      "[WORKSPACE]/b/src/third_party/depot_tools/vpython3",
+      "RECIPE_MODULE[aws]/resources/bedrock_auth.py",
+      "--expires",
+      "43200"
+    ],
+    "name": "mint bedrock token",
+    "output_properties": {
+      "token": "bedrock-api-key-test"
+    }
+  },
+  {
+    "name": "$result"
+  }
+]
