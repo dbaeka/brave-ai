@@ -1,0 +1,16 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+substitutions:
+  - description: |-
+      Use `BraveThemeService` as the base wherever the class names it.
+
+      The header gives the class `BraveThemeService` as its base, so its
+      initialiser and its calls to the base's methods must name it too. A
+      qualified call to `ThemeService` would skip any override
+      `BraveThemeService` adds.
+    rename_class:
+      class_name: ThemeService
+      rename: BraveThemeService

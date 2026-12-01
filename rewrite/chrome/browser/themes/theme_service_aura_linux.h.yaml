@@ -1,0 +1,17 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+substitutions:
+  - description: |-
+      Derive the Linux theme service from `BraveThemeService`.
+
+      So that Linux profiles get Brave's theme behaviour, as profiles on the
+      other platforms do. The `chromium_src` shadow of this header includes
+      `BraveThemeService`'s, out of `gn check`'s reach, as
+      `//brave/browser/themes:theme_service` depends on
+      `//chrome/browser/themes`.
+    rename_class:
+      class_name: ThemeService
+      rename: BraveThemeService

@@ -7,10 +7,7 @@
 #define BRAVE_CHROMIUM_SRC_CHROME_BROWSER_THEMES_THEME_SERVICE_AURA_LINUX_H_
 
 #include "brave/browser/themes/brave_theme_service.h"
-
-#undef ThemeService
-#define ThemeService BraveThemeService
+// The plaster makes BraveThemeService the base of the upstream class.
 #include <chrome/browser/themes/theme_service_aura_linux.h>  // IWYU pragma: export
-#undef ThemeService
 
 #endif  // BRAVE_CHROMIUM_SRC_CHROME_BROWSER_THEMES_THEME_SERVICE_AURA_LINUX_H_

@@ -1,0 +1,13 @@
+diff --git a/chrome/browser/themes/theme_service_aura_linux.h b/chrome/browser/themes/theme_service_aura_linux.h
+index 1639e2e792a96572cf915f154f143a1ecb457b60..ce2c4306486f28dd2a4f355676631ef63cc75424 100644
+--- a/chrome/browser/themes/theme_service_aura_linux.h
++++ b/chrome/browser/themes/theme_service_aura_linux.h
+@@ -17,7 +17,7 @@ class LinuxUiTheme;
+ 
+ // A subclass of ThemeService that manages the CustomThemeSupplier which
+ // provides the native Linux theme.
+-class ThemeServiceAuraLinux : public ThemeService {
++class ThemeServiceAuraLinux : public BraveThemeService {
+  public:
+   ThemeServiceAuraLinux(Profile* profile, const ThemeHelper& theme_helper);
+ 
