@@ -75,6 +75,13 @@ template("build_crate") {
 
     response_file_contents += rust_host_response_file_contents
 
+    # Binaryen uses `ModuleUtils::renameFunctions()` from other files without
+    # instantiating it, relying on `module-utils.cpp` emitting its uninlined
+    # copy. cl.exe warns on the flag, which makes cc-rs reject `/std:c++17`.
+    if (host_os != "win") {
+      response_file_contents += [ "CXXFLAGS=-fno-inline-functions" ]
+    }
+
     response_file_contents += [
       "abs@" + rebase_path(cargo_exe, root_build_dir),
       "build",
