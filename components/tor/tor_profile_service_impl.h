@@ -19,6 +19,7 @@
 #include "brave/components/tor/tor_launcher_observer.h"
 #include "brave/components/tor/tor_profile_service.h"
 #include "components/prefs/pref_change_registrar.h"
+#include "net/base/ip_endpoint.h"
 #include "net/proxy_resolution/proxy_info.h"
 
 namespace content {
@@ -70,6 +71,9 @@ class TorProfileServiceImpl
 
  private:
   void LaunchTor();
+
+  // The user's own Tor proxy, or nullopt to use the bundled Tor.
+  std::optional<net::IPEndPoint> GetCustomProxy() const;
 
   // BraveTorClientUpdater::Observer
   void OnExecutableReady(const base::FilePath& path) override;

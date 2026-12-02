@@ -5,6 +5,7 @@
 
 #include "brave/components/tor/tor_profile_service_impl.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,6 +17,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/logging.h"
+#include "base/numerics/safe_conversions.h"
 #include "base/task/thread_pool.h"
 #include "brave/components/tor/brave_tor_pluggable_transport_updater.h"
 #include "brave/components/tor/pref_names.h"
@@ -239,6 +241,10 @@ TorProfileServiceImpl::TorProfileServiceImpl(
 
   pref_change_registrar_.Init(local_state_.get());
 
+  // Bridges only configure the bundled Tor.
+  if (GetCustomProxy()) {
+    return;
+  }
   builtin_bridges_request_ = BuiltinBridgesRequest::MaybeUpdateBuiltinBridges(
       direct_url_loader_factory_, local_state,
       base::BindOnce(&TorProfileServiceImpl::OnBuiltinBridgesResponse,
@@ -260,7 +266,7 @@ TorProfileServiceImpl::~TorProfileServiceImpl() {
 }
 
 void TorProfileServiceImpl::OnExecutableReady(const base::FilePath& path) {
-  if (path.empty()) {
+  if (path.empty() || GetCustomProxy()) {
     return;
   }
 
@@ -359,6 +365,12 @@ void TorProfileServiceImpl::LaunchTor() {
 }
 
 void TorProfileServiceImpl::RegisterTorClientUpdater() {
+  if (const auto custom_proxy = GetCustomProxy()) {
+    if (tor_launcher_factory_) {
+      tor_launcher_factory_->ConnectCustomProxy(*custom_proxy);
+    }
+    return;
+  }
   if (tor_client_updater_) {
     tor_client_updater_->Register();
   }
@@ -420,7 +432,11 @@ void TorProfileServiceImpl::OnTorControlReady() {
 
 void TorProfileServiceImpl::OnTorNewProxyURI(const std::string& uri) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  DCHECK(proxy_config_service_);
+  // CreateProxyConfigService() reads the URI from the launcher if it arrives
+  // before the network context is created.
+  if (!proxy_config_service_) {
+    return;
+  }
   proxy_config_service_->UpdateProxyURI(uri);
 }
 
@@ -436,6 +452,18 @@ TorProfileServiceImpl::CreateProxyConfigService() {
     proxy_config_service_ = new net::ProxyConfigServiceTor(tor_proxy_uri);
   }
   return std::unique_ptr<net::ProxyConfigServiceTor>(proxy_config_service_);
+}
+
+std::optional<net::IPEndPoint> TorProfileServiceImpl::GetCustomProxy() const {
+  const std::string& address =
+      local_state_->GetString(prefs::kCustomProxyAddress);
+  const int port = local_state_->GetInteger(prefs::kCustomProxyPort);
+  // A port the pref store can't hold as a uint16_t was never written by
+  // SetTorCustomProxy(), e.g. a hand-edited Local State file.
+  if (address.empty() || !base::IsValueInRangeForNumericType<uint16_t>(port)) {
+    return std::nullopt;
+  }
+  return ParseCustomProxy(address, base::checked_cast<uint16_t>(port));
 }
 
 bool TorProfileServiceImpl::IsTorConnected() {

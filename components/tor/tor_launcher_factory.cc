@@ -5,6 +5,7 @@
 
 #include "brave/components/tor/tor_launcher_factory.h"
 
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "base/strings/to_string.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
 #include "brave/components/tor/constants.h"
 #include "brave/components/tor/tor_file_watcher.h"
 #include "brave/components/tor/tor_launcher_observer.h"
@@ -28,6 +30,8 @@
 
 namespace {
 constexpr char kTorProxyScheme[] = "socks5://";
+// How long to wait before checking an unreachable custom proxy again.
+constexpr base::TimeDelta kCustomProxyRetryDelay = base::Seconds(5);
 // tor::TorControlEvent::STATUS_CLIENT response
 constexpr char kStatusClientBootstrap[] = "BOOTSTRAP";
 constexpr char kStatusClientBootstrapProgress[] = "PROGRESS=";
@@ -102,6 +106,10 @@ TorLauncherFactory::~TorLauncherFactory() {
 void TorLauncherFactory::LaunchTorProcess(const tor::mojom::TorConfig& config) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
 
+  if (custom_proxy_) {
+    KillTorProcess();
+  }
+
   if (is_starting_) {
     LOG(WARNING) << "tor process is already starting";
     return;
@@ -141,8 +149,62 @@ void TorLauncherFactory::LaunchTorInternal() {
   }
 }
 
+void TorLauncherFactory::ConnectCustomProxy(const net::IPEndPoint& endpoint) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  if (custom_proxy_ == endpoint) {
+    return;
+  }
+  KillTorProcess();
+  custom_proxy_ = endpoint;
+  CheckCustomProxy();
+}
+
+void TorLauncherFactory::CheckCustomProxy() {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  CHECK(custom_proxy_);
+  custom_proxy_checker_.emplace(content::GetIOThreadTaskRunner({}),
+                                *custom_proxy_);
+  custom_proxy_checker_.AsyncCall(&tor::CustomProxyChecker::Check)
+      .WithArgs(base::BindPostTask(
+          base::SequencedTaskRunner::GetCurrentDefault(),
+          base::BindOnce(&TorLauncherFactory::OnCustomProxyChecked,
+                         custom_proxy_weak_ptr_factory_.GetWeakPtr())));
+}
+
+void TorLauncherFactory::OnCustomProxyChecked(bool success) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  CHECK(custom_proxy_);
+  custom_proxy_checker_.Reset();
+  if (!success) {
+    VLOG(1) << "Custom Tor proxy " << custom_proxy_->ToString()
+            << " is unreachable";
+    // Retries keep failing the same way; observers only need the first one.
+    if (!custom_proxy_failure_notified_) {
+      custom_proxy_failure_notified_ = true;
+      observers_.Notify(&TorLauncherObserver::OnTorCircuitEstablished, false);
+    }
+    custom_proxy_retry_timer_.Start(
+        FROM_HERE, kCustomProxyRetryDelay,
+        base::BindOnce(&TorLauncherFactory::CheckCustomProxy,
+                       custom_proxy_weak_ptr_factory_.GetWeakPtr()));
+    return;
+  }
+  tor_proxy_uri_ = kTorProxyScheme + custom_proxy_->ToString();
+  observers_.Notify(&TorLauncherObserver::OnTorNewProxyURI, tor_proxy_uri_);
+  is_connected_ = true;
+  observers_.Notify(&TorLauncherObserver::OnTorCircuitEstablished, true);
+}
+
 void TorLauncherFactory::KillTorProcess() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  if (custom_proxy_) {
+    custom_proxy_weak_ptr_factory_.InvalidateWeakPtrs();
+    custom_proxy_retry_timer_.Stop();
+    custom_proxy_checker_.Reset();
+    custom_proxy_.reset();
+    custom_proxy_failure_notified_ = false;
+    tor_proxy_uri_.clear();
+  }
   if (tor_launcher_.is_bound()) {
     tor_launcher_->Shutdown();
   }

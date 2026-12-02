@@ -5,10 +5,15 @@
 
 #include "brave/browser/tor/tor_profile_service_factory.h"
 
+#include <cstdint>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #include "base/no_destructor.h"
+#include "base/numerics/safe_conversions.h"
 #include "brave/browser/brave_browser_process.h"
+#include "brave/browser/tor/tor_profile_manager.h"
 #include "brave/browser/tor/util.h"
 #include "brave/components/tor/brave_tor_client_updater.h"
 #include "brave/components/tor/brave_tor_pluggable_transport_updater.h"
@@ -105,6 +110,40 @@ tor::BridgesConfig TorProfileServiceFactory::GetTorBridgesConfig() {
   return tor::BridgesConfig::FromDict(g_browser_process->local_state()->GetDict(
                                           tor::prefs::kBridgesConfig))
       .value_or(tor::BridgesConfig());
+}
+
+// static
+void TorProfileServiceFactory::SetTorCustomProxy(std::string_view address,
+                                                 uint16_t port) {
+  if (!g_browser_process || (GetTorCustomProxyAddress() == address &&
+                             GetTorCustomProxyPort() == port)) {
+    return;
+  }
+  TorProfileManager::GetInstance().CloseAllTorWindows();
+  PrefService* local_state = g_browser_process->local_state();
+  local_state->SetString(tor::prefs::kCustomProxyAddress, address);
+  local_state->SetInteger(tor::prefs::kCustomProxyPort, port);
+}
+
+// static
+std::string TorProfileServiceFactory::GetTorCustomProxyAddress() {
+  if (!g_browser_process) {
+    return {};
+  }
+  return g_browser_process->local_state()->GetString(
+      tor::prefs::kCustomProxyAddress);
+}
+
+// static
+uint16_t TorProfileServiceFactory::GetTorCustomProxyPort() {
+  if (!g_browser_process) {
+    return 0;
+  }
+  const int port = g_browser_process->local_state()->GetInteger(
+      tor::prefs::kCustomProxyPort);
+  return base::IsValueInRangeForNumericType<uint16_t>(port)
+             ? base::checked_cast<uint16_t>(port)
+             : 0;
 }
 
 TorProfileServiceFactory::TorProfileServiceFactory()
