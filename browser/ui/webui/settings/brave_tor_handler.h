@@ -38,6 +38,9 @@ class BraveTorHandler : public settings::SettingsPageUIHandler {
                               const base::Value& callback_id,
                               const base::Value& response);
 
+  void GetCustomProxy(const base::ListValue& args);
+  void SetCustomProxy(const base::ListValue& args);
+
   void SetTorEnabled(const base::ListValue& args);
   void IsTorEnabled(const base::ListValue& args);
   void IsTorManaged(const base::ListValue& args);
