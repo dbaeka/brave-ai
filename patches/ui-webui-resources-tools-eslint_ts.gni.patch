@@ -1,10 +1,10 @@
 diff --git a/ui/webui/resources/tools/eslint_ts.gni b/ui/webui/resources/tools/eslint_ts.gni
-index e6a414a0a88dcb603c783bcc9476b4259191574d..4f88a6d89dc4becaae336ae72a890a98587f85bf 100644
+index 7b679e9e732da62fc02b0bf915da242c6ec9db32..4c4853027f3aecd30f41c3f568fbc6a5176a1301 100644
 --- a/ui/webui/resources/tools/eslint_ts.gni
 +++ b/ui/webui/resources/tools/eslint_ts.gni
-@@ -71,5 +71,11 @@ template("eslint_ts") {
-     if (defined(enable_no_explicit_any) && enable_no_explicit_any) {
-       args += [ "--enable_no_explicit_any" ]
+@@ -77,5 +77,11 @@ template("eslint_ts") {
+         enable_use_assert_not_reached_case) {
+       args += [ "--enable_use_assert_not_reached_case" ]
      }
 +    response_file_contents = args
 +    args = []
