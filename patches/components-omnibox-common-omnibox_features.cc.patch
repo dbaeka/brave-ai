@@ -1,5 +1,5 @@
 diff --git a/components/omnibox/common/omnibox_features.cc b/components/omnibox/common/omnibox_features.cc
-index ffb7de3335b1c1728171367494b23aecf968d218..04614a1754608e5b94c500a717cf20b8faf0d720 100644
+index b539c1ab378bf1727e0a49aebf28d5a0d8a8aefa..641e10a41d2627290c23d708a670d8a9d92bf126 100644
 --- a/components/omnibox/common/omnibox_features.cc
 +++ b/components/omnibox/common/omnibox_features.cc
 @@ -176,7 +176,7 @@ BASE_FEATURE(kMostVisitedTilesHorizontalRenderGroup,
@@ -11,7 +11,7 @@ index ffb7de3335b1c1728171367494b23aecf968d218..04614a1754608e5b94c500a717cf20b8
  
  // Enables the AIM eligibility diagnostic component extension.
  BASE_FEATURE(kAimEligibilityComponentExtension, DISABLED);
-@@ -426,7 +426,7 @@ BASE_FEATURE(kMlUrlScoreCaching, enable_if(!IS_ANDROID));
+@@ -417,7 +417,7 @@ BASE_FEATURE(kMlUrlScoreCaching, enable_if(!IS_ANDROID));
  
  // If enabled, runs the ML scoring model to assign new relevance scores to the
  // URL suggestions and reranks them.
@@ -20,7 +20,7 @@ index ffb7de3335b1c1728171367494b23aecf968d218..04614a1754608e5b94c500a717cf20b8
  
  // If enabled, specifies how URL model scores integrate with search traditional
  // scores.
-@@ -462,7 +462,7 @@ BASE_FEATURE(kAndroidTabSearchCloseTabButton, DISABLED);
+@@ -453,7 +453,7 @@ BASE_FEATURE(kAndroidTabSearchCloseTabButton, DISABLED);
  BASE_FEATURE(kOmniboxSiteSearch, DISABLED);
  
  // Enables additional site search providers for the Site search Starter Pack.
@@ -29,7 +29,7 @@ index ffb7de3335b1c1728171367494b23aecf968d218..04614a1754608e5b94c500a717cf20b8
  
  // Enables an informational IPH message at the bottom of the Omnibox directing
  // users to certain starter pack engines.
-@@ -472,7 +472,7 @@ BASE_FEATURE(kStarterPackIPH, DISABLED);
+@@ -463,7 +463,7 @@ BASE_FEATURE(kStarterPackIPH, DISABLED);
  BASE_FEATURE(kAiModeStartPack, DISABLED);
  
  // If enabled, |SearchProvider| will not function in Zero Suggest.
@@ -38,7 +38,7 @@ index ffb7de3335b1c1728171367494b23aecf968d218..04614a1754608e5b94c500a717cf20b8
  
  // If enabled, hl= is reported in search requests (applicable to iOS only).
  BASE_FEATURE(kReportApplicationLanguageInSearchRequest, ENABLED);
-@@ -506,7 +506,13 @@ BASE_FEATURE(kOmniboxMobileParityUpdate, ENABLED);
+@@ -494,7 +494,13 @@ BASE_FEATURE(kOmniboxMobileParityUpdate, ENABLED);
  
  // Updates various NTP/Omnibox assets and descriptions for visual alignment on
  // Android and iOS, V2.
