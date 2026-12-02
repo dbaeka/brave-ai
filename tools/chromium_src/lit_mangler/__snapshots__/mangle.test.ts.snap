@@ -412,7 +412,7 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
 "===================================================================
 --- ../chrome/browser/resources/settings/appearance_page/appearance_page_index.html.ts
 +++ gen/chrome/browser/resources/settings/preprocessed/appearance_page/appearance_page_index.html.ts
-@@ -3,16 +3,16 @@
+@@ -3,18 +3,19 @@
  import type {SettingsAppearancePageIndexElement} from './appearance_page_index.js';
  
  export function getHtml(this: SettingsAppearancePageIndexElement) {
@@ -425,10 +425,11 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
 +  <settings-appearance-page slot="view" id="parent" route-path="\${this.routes_.APPEARANCE.path}">
    </settings-appearance-page>
  
--  <settings-appearance-fonts-page slot="view" id="fonts"
--      data-parent-view-id="parent" route-path="\${this.routes_.FONTS.path}">
-+  <settings-appearance-fonts-page slot="view" id="fonts" data-parent-view-id="parent" route-path="\${this.routes_.FONTS.path}">
-   </settings-appearance-fonts-page>
+   \${!this.settingsRefresh2026Enabled_ ? html\`
+     <settings-appearance-fonts-page slot="view" id="fonts"
+         data-parent-view-id="parent" route-path="\${this.routes_.FONTS.path}">
+     </settings-appearance-fonts-page>
+   \` : ''}
 -</cr-view-manager>
 +<settings-brave-appearance-tabs id="tabs" slot="view">
 +     </settings-brave-appearance-tabs>
@@ -1781,8 +1782,8 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
 -<if expr="not is_chromeos">
 +
    \${this.shouldShowRelaunchDialog ? html\`
-     <relaunch-confirmation-dialog
-         @close="\${this.onRelaunchDialogClose}" is-version-update>
+     <relaunch-confirmation-dialog @close="\${this.onRelaunchDialogClose}"
+         is-version-update>
      </relaunch-confirmation-dialog>
    \` : ''}
 -</if>
@@ -2088,7 +2089,7 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
        <a role="menuitem" id="home" href="/"
            ?hidden="\${this.shouldHideMenuItem_(this.pageVisibility_?.home)}"
            class="cr-nav-menu-item menu-item">
-@@ -28,72 +77,41 @@
+@@ -27,72 +76,41 @@
          <span class="menu-label">$i18n{peoplePageTitle}</span>
          <cr-ripple></cr-ripple>
        </a>
@@ -2177,7 +2178,7 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
        <span class="menu-label">$i18n{languagesPageTitle}</span>
        <cr-ripple></cr-ripple>
      </a>
-@@ -105,39 +123,30 @@
+@@ -104,39 +122,30 @@
          <span class="menu-label">$i18n{downloadsPageTitle}</span>
          <cr-ripple></cr-ripple>
        </a>
@@ -2222,7 +2223,7 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
            ?hidden="\${this.shouldHideMenuItem_(this.pageVisibility_?.reset)}"
            class="cr-nav-menu-item menu-item">
          <cr-icon icon="\${this.getRouteIcon_(routes.RESET)}"></cr-icon>
-@@ -146,24 +155,21 @@
+@@ -145,24 +154,21 @@
        </a>
      \`}
      <div ?hidden="\${this.hideBottomMenuSeparator_()}" class="menu-separator">
@@ -2425,6 +2426,91 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
            </div>
          \` : ''}
          \${this.shouldShowActionMenu_() ? html\`
+"
+`;
+
+exports[`mangled files should have up to date snapshots ./chromium_src/chrome/browser/resources/settings/site_settings/site_settings_page.html.lit_mangler.ts should match snapshot 1`] = `
+"===================================================================
+--- ../chrome/browser/resources/settings/site_settings/site_settings_page.html
++++ gen/chrome/browser/resources/settings/preprocessed/site_settings/site_settings_page.html
+@@ -1,7 +1,5 @@
+-  <settings-subpage page-title="$i18n{siteSettings}"
+-      learn-more-url="$i18n{exceptionsLearnMoreURL}"
+-      route-path="\${this.routePath}">
++<settings-subpage page-title="$i18n{siteSettings}" learn-more-url="$i18n{exceptionsLearnMoreURL}" route-path="\${this.routePath}">
+     \${this.showUnusedSitePermissions_ ? html\`
+       <div class="cr-row first">
+         <h2>$i18n{safetyHub}</h2>
+       </div>
+@@ -17,55 +15,41 @@
+     \` : ''}
+     <div class="cr-row first">
+       <h2>$i18n{siteSettingsRecentPermissionsSectionLabel}</h2>
+     </div>
+-    <settings-recent-site-permissions id="recentSitePermissions"
+-        @no-recent-permissions-changed="\${this.onNoRecentPermissionsChanged_}">
++    <settings-recent-site-permissions id="recentSitePermissions" @no-recent-permissions-changed="\${this.onNoRecentPermissionsChanged_}">
+     </settings-recent-site-permissions>
+ 
+-    <cr-link-row id="allSites"
+-        class="\${this.getClassForSiteSettingsAllLink_()}"
+-        label="$i18n{siteSettingsAllSitesDescription}"
+-        @click="\${this.onSiteSettingsAllClick_}"
+-        role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
++    <cr-link-row id="allSites" class="\${this.getClassForSiteSettingsAllLink_()}" label="$i18n{siteSettingsAllSitesDescription}" @click="\${this.onSiteSettingsAllClick_}" role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row><div class="cr-row first line-only">
++        <h2 id="braveShields">$i18n{siteSettingsShields}</h2>
++      </div>
++      <settings-site-settings-list id="basicShieldsList" .categoryList="\${this.getBraveShieldsList_()}">
++      </settings-site-settings-list>
+     <div class="cr-row first line-only">
+       <h2>$i18n{siteSettingsPermissions}</h2>
+     </div>
+ 
+-    <settings-site-settings-list id="basicPermissionsList"
+-        .categoryList="\${this.lists_.permissionsBasic}">
++    <settings-site-settings-list id="basicPermissionsList" .categoryList="\${this.lists_.permissionsBasic}">
+     </settings-site-settings-list>
+-    <cr-expand-button class="cr-row"
+-        ?expanded="\${this.permissionsExpanded_}"
+-        @expanded-changed="\${this.onPermissionsExpandedChanged_}">
++    <cr-expand-button class="cr-row" ?expanded="\${this.permissionsExpanded_}" @expanded-changed="\${this.onPermissionsExpandedChanged_}">
+       <div>$i18n{siteSettingsPermissionsMore}</div>
+     </cr-expand-button>
+     <cr-collapse ?opened="\${this.permissionsExpanded_}">
+-      <settings-site-settings-list id="advancedPermissionsList"
+-          .categoryList="\${this.lists_.permissionsAdvanced}">
++      <settings-site-settings-list id="advancedPermissionsList" .categoryList="\${this.lists_.permissionsAdvanced}">
+       </settings-site-settings-list>
+     </cr-collapse>
+ 
+     <div class="cr-row first line-only">
+       <h2>$i18n{siteSettingsContent}</h2>
+     </div>
+-    <settings-site-settings-list id="basicContentList"
+-        .categoryList="\${this.lists_.contentBasic}">
++    <settings-site-settings-list id="basicContentList" .categoryList="\${this.lists_.contentBasic}">
+     </settings-site-settings-list>
+-    <cr-expand-button id="expandContent" class="cr-row"
+-        ?expanded="\${this.contentExpanded_}"
+-        @expanded-changed="\${this.onContentExpandedChanged_}">
++    <cr-expand-button id="expandContent" class="cr-row" ?expanded="\${this.contentExpanded_}" @expanded-changed="\${this.onContentExpandedChanged_}">
+       <div>$i18n{siteSettingsContentMore}</div>
+     </cr-expand-button>
+     <cr-collapse ?opened="\${this.contentExpanded_}">
+-      <settings-site-settings-list id="advancedContentList"
+-          .categoryList="\${this.lists_.contentAdvanced}">
++      <settings-site-settings-list id="advancedContentList" .categoryList="\${this.lists_.contentAdvanced}">
+       </settings-site-settings-list>
+     </cr-collapse>
+-    <settings-toggle-button
+-        id="unusedSitePermissionsRevocationToggle"
+-        pref-key="safety_hub.unused_site_permissions_revocation.enabled"
+-        label="$i18n{safetyHubUnusedSitePermissionsSettingLabel}"
+-        sub-label=
+-            "$i18n{safetyHubUnusedSitePermissionsSettingSublabel}">
++    <settings-toggle-button id="unusedSitePermissionsRevocationToggle" pref-key="safety_hub.unused_site_permissions_revocation.enabled" label="$i18n{safetyHubUnusedSitePermissionsSettingLabel}" sub-label="$i18n{safetyHubUnusedSitePermissionsSettingSublabel}">
+     </settings-toggle-button>
+   </settings-subpage>
 "
 `;
 
@@ -2839,7 +2925,7 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
 "===================================================================
 --- ../chrome/browser/resources/signin/profile_picker/profile_card.html.ts
 +++ gen/chrome/browser/resources/signin/profile_picker/preprocessed/profile_card.html.ts
-@@ -5,63 +5,39 @@
+@@ -5,65 +5,41 @@
  
  export function getHtml(this: ProfileCardElement) {
    return html\`<!--_html_template_start_-->
@@ -2887,20 +2973,23 @@ exports[`mangled files should have up to date snapshots ./chromium_src/chrome/br
 -        auto-validate spellcheck="false"
 -        @pointerenter="\${this.onNameInputPointerenter_}"
 -        @pointerleave="\${this.onNameInputPointerleave_}"
--        ?disabled="\${isGlicVersion() || this.profileState.hasEnterpriseLabel}"
+-        ?disabled="\${isGlicVersion() || isOmniboxEverywhereVersion() ||
+-            this.profileState.hasEnterpriseLabel}"
 -        required>
-+    <cr-input class="profile-card-info prominent-text" id="nameInput" aria-label="$i18n{profileCardInputLabel}" .value="\${this.profileState.localProfileName}" @change="\${this.onProfileNameChange_}" @keydown="\${this.onProfileNameKeydown_}" @blur="\${this.onProfileNameInputBlur_}" pattern="\${this.pattern_}" auto-validate="" spellcheck="false" @pointerenter="\${this.onNameInputPointerenter_}" @pointerleave="\${this.onNameInputPointerleave_}" ?disabled="\${isGlicVersion() || this.profileState.hasEnterpriseLabel}" required="">
++    <cr-input class="profile-card-info prominent-text" id="nameInput" aria-label="$i18n{profileCardInputLabel}" .value="\${this.profileState.localProfileName}" @change="\${this.onProfileNameChange_}" @keydown="\${this.onProfileNameKeydown_}" @blur="\${this.onProfileNameInputBlur_}" pattern="\${this.pattern_}" auto-validate="" spellcheck="false" @pointerenter="\${this.onNameInputPointerenter_}" @pointerleave="\${this.onNameInputPointerleave_}" ?disabled="\${isGlicVersion() || isOmniboxEverywhereVersion() ||
++            this.profileState.hasEnterpriseLabel}" required="">
      </cr-input>
 -    <div id="hoverUnderline"
--        ?hidden="\${isGlicVersion() || this.profileState.hasEnterpriseLabel}">
-+    <div id="hoverUnderline" ?hidden="\${isGlicVersion() || this.profileState.hasEnterpriseLabel}">
+-        ?hidden="\${isGlicVersion() || isOmniboxEverywhereVersion() ||
++    <div id="hoverUnderline" ?hidden="\${isGlicVersion() || isOmniboxEverywhereVersion() ||
+             this.profileState.hasEnterpriseLabel}">
      </div>
    </div>
 -  <profile-card-menu .profileState="\${this.profileState}"
 -      .profileIndex="\${this.profileIndex}"
 -      .profilesCount="\${this.profilesCount}" .disabled="\${this.disabled}"
--      ?hidden="\${isGlicVersion()}">
-+  <profile-card-menu .profileState="\${this.profileState}" .profileIndex="\${this.profileIndex}" .profilesCount="\${this.profilesCount}" .disabled="\${this.disabled}" ?hidden="\${isGlicVersion()}">
+-      ?hidden="\${isGlicVersion() || isOmniboxEverywhereVersion()}">
++  <profile-card-menu .profileState="\${this.profileState}" .profileIndex="\${this.profileIndex}" .profilesCount="\${this.profilesCount}" .disabled="\${this.disabled}" ?hidden="\${isGlicVersion() || isOmniboxEverywhereVersion()}">
    </profile-card-menu>
  </div>
 -<cr-tooltip id="gaiaNameTooltip" for="gaiaName" manual-mode offset="0"
