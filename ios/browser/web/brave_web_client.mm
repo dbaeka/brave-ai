@@ -26,6 +26,8 @@
 #include "brave/ios/browser/brave_search/brave_search_make_default_javascript_feature.h"
 #include "brave/ios/browser/brave_shields/cookie_control_javascript_feature.h"
 #include "brave/ios/browser/brave_shields/cosmetic_filtering/cosmetic_filtering_javascript_feature.h"
+#include "brave/ios/browser/brave_shields/domain_block/domain_block_controller_client.h"
+#include "brave/ios/browser/brave_shields/domain_block/domain_block_page.h"
 #include "brave/ios/browser/brave_shields/element_picker/element_picker_javascript_feature.h"
 #include "brave/ios/browser/brave_shields/farbling_javascript_feature.h"
 #include "brave/ios/browser/brave_shields/protection_stats_javascript_feature.h"
@@ -50,6 +52,7 @@
 #include "brave/ios/browser/web/text_content_distiller/text_content_distiller_javascript_feature.h"
 #include "brave/ios/browser/youtube/youtube_quality_javascript_feature.h"
 #include "brave/ios/web/js_messaging/safe_builtins_javascript_feature.h"
+#include "components/application_locale_storage/application_locale_storage.h"
 #include "components/autofill/ios/browser/autofill_java_script_feature.h"
 #include "components/autofill/ios/browser/suggestion_controller_java_script_feature.h"
 #include "components/autofill/ios/form_util/form_handlers_java_script_feature.h"
@@ -57,6 +60,7 @@
 #include "components/password_manager/ios/password_manager_java_script_feature.h"
 #include "components/prefs/pref_service.h"
 #import "components/translate/ios/browser/translate_java_script_feature.h"
+#include "ios/chrome/browser/shared/model/application_context/application_context.h"
 #include "ios/chrome/browser/shared/model/profile/profile_ios.h"
 #include "ios/chrome/browser/shared/model/url/chrome_url_constants.h"
 #include "ios/chrome/browser/web/model/chrome_web_client.h"
@@ -99,8 +103,14 @@ CreateBraveInterstitialPage(brave_error_pages::InterstitialType type,
                             const GURL& url) {
   switch (type) {
     case brave_error_pages::InterstitialType::kDomainBlock:
-      NOTIMPLEMENTED();
-      return nullptr;
+      return std::make_unique<brave_shields::DomainBlockPage>(
+          web_state, url,
+          std::make_unique<brave_shields::DomainBlockControllerClient>(
+              web_state, url,
+              std::string(GetApplicationContext()
+                              ->GetApplicationLocaleStorage()
+                              ->GetTag()
+                              .tag_string())));
   }
   return nullptr;
 }
