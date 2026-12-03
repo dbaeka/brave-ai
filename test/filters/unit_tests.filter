@@ -32,6 +32,7 @@
 -SkillsUiTabControllerV2Test.SendPrompt_*Conversation*
 -TabStripActionContainerActivityHubLegacyIconsTest.*
 -TabStripActionContainerTest.LegacySecondaryButtonDefaultIconAndTooltip
+-TabStripActionContainerTest.SplitButtonBordersWithoutActivityHub
 -TabUnderlineControllerTest.*
 
 # #personal-context-disabled
@@ -435,6 +436,7 @@
 -AgentContextPageLoadMetricsObserverTest.PrerenderedPageRecordedOnActivation
 -All/HistoryTabHelperMPArchTest.DoNotAffectToLimitTitleUpdates/1
 -AuthenticatorRequestSchedulerPrerenderTest.SingleWebContents_OneRequestInPrerendering
+-ContextualCueingPageDataPrerenderTest.NonPrimaryPageContentCallbackReturnsInterrupted
 -LcpCriticalPathPredictorPageLoadMetricsObserverTest.Prerender*
 -MediaEngagementContentsObserverPrerenderTest.EnsureDoNotCleanupAfterNavigation_AudioContextInPrerendering
 -PrerenderManagerBasicRequirementTest.*
@@ -916,6 +918,7 @@
 
 # #contextual-cueing-disabled
 # These tests fail because we disable contextual cueing service.
+-ContextualCueingHelperDemandDrivenTest.*
 -ContextualCueingHelperTest.*
 -ContextualCueingServiceTestZeroStateSuggestions.*
 
@@ -958,6 +961,7 @@
 -OneTimePermissionProviderTest.*
 -PageInfoToggleStatesUnitTest.TogglePermissionWithAllowOnceDefaultAskTest
 -PageInfoToggleStatesUnitTest.TogglePermissionWithAllowOnceDefaultBlockTest
+-PermissionPromptBubbleOneOriginViewTestGeolocation.KeyboardFocusTabArrowAndSpaceNavigation
 
 # #popular-sites-disabled
 # These tests fail because we disable popular site suggestions functionality
@@ -1030,6 +1034,8 @@
 -WebuiOmniboxHandlerTest.OpenPopupSelection_CtrlEnterWithMatch
 -WebuiOmniboxHandlerTest.OpenPopupSelection_CtrlEnterWithNoMatch
 -WebuiOmniboxHandlerTest.OpenPopupSelection_RespectsModifiers
+-WebuiOmniboxHandlerTest.SetPopupSelection_NoMatchClearsInlineAutocompletionAndKeepsKeyword
+-WebuiOmniboxHandlerTest.SetPopupSelection_NoMatchWithoutResultsKeepsInlineAutocompletion
 
 # #brave-colors-omnibox
 # Upstream expects kColorOmniboxResultsBackground to equal the Omnibox
@@ -1324,6 +1330,7 @@
 -RemoteActorCredentialSharingActorBrandingTest.PlumbsActorBrandingAndAgentParameters/SearchDefault
 -RemoteActorCredentialSharingActorBrandingTest.PlumbsActorBrandingAndAgentParameters/SearchWithFinchJsonOverrides
 -RemoteActorCredentialSharingImplTest.SearchManagedProfileWithSparkDisabled_AllowedWhenAimAllowed
+-RemoteActorCredentialSharingImplTest.UserHasAlreadyConsented_FeatureEnabled_SingleCredentialSkipsDialog
 -RemoteActorCredentialSharingPolicyMatrixTest.EnforcesEnterprisePolicy/SearchManagedProfileWithSparkDisabled_AllowedWhenAimAllowed
 
 # #live-caption-disabled

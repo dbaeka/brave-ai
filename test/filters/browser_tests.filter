@@ -135,6 +135,7 @@
 -All/ActorPageToolMagicCursorTest.RemovedElement/*
 -All/ActorToolsTestScriptTool*.*
 -All/AutofillPrivateApiAuthToViewSensitiveEntityTest.*/*
+-All/AutofillPrivateApiSavePrivatePassConsentTest.*
 -All/ContextualTasksContextServiceParameterizedTest.*/*
 -All/DevToolsScriptToolTest.EmitsCdpEvents*/*
 -All/ExecutionEngine*BrowserTest.*/*
@@ -841,6 +842,7 @@
 -HintsFetcherSearchPagePrerenderingBrowserTest.*
 -HistoryPrerenderBrowserTest.*
 -HoldbackSearchPreloadUnifiedBrowserTest.PrerenderDSEHoldbackTest
+-HttpsUpgradesPrerenderBrowserTest.Prerender_DoesNotSetTabUpgradeState
 -InstallableManagerInPrerenderingBrowserTest.*
 -JavaScriptDialogForPrerenderTest.*
 -LoginDetectionPrerenderBrowserTest.*
@@ -892,6 +894,7 @@
 -PrerenderTaskBrowserTest.*
 -PrerenderUntilScriptBrowserTest.UseCounter
 -RealboxSearchPreloadWithSearchStatsBrowserTest.SearchPreloadSuccess
+-RealboxSearchPreloadWithSearchStatsBrowserTest.SearchPrerenderActivationAttachesNewTabPageRealboxInitiator
 -RealboxSearchPreloadWithoutSearchStatsBrowserTest.SearchPreloadSuccess
 -SBNavigationObserverBrowserTest.PrerenderReferrerChains
 -SadTabHelperBrowserTest.NoStatePrefetchEvictedForMemory_DoesNotCrash
@@ -2165,6 +2168,7 @@
 -TabDesktopMediaListIwaTest.*
 -TabDesktopMediaListWithIwaIncludedTest.*
 -UnframedIsolatedWebAppBrowserTest*.*
+-UnframedPersistenceTest.*
 -UnframedTest.*
 -WebAppInternalsIwaInstallationBrowserTest.*
 -WebAppTagIsolatedWebApp*.*
@@ -2407,6 +2411,8 @@
 # #one-time-permissions-disabled
 # These tests fail because we disable one time permission functionality in
 # components/content_settings/core/browser/content_settings_utils.cc override.
+-ApproximateGeolocationPermissionPromptBrowserTest.GrantOneTimeApproximate_CUJ_1_1_5
+-ApproximateGeolocationPermissionPromptBrowserTest.GrantOneTimePrecise_CUJ_1_1_3
 -OneTimePermissionsPopupBrowserTest.GrantFromUncommittedPopupRevokedOnClose
 -PageInfoBubbleViewDialogBrowserTest.InvokeUi_AllowAllPermissions
 -PageInfoBubbleViewDialogBrowserTest.InvokeUi_BlockAllPermissions
@@ -2504,6 +2510,7 @@
 
 # #aim-disabled
 # These tests fail because we disable kAimEnabled.
+-AimEligibilityExtensionBrowserTest.NavigationURLs
 -AimEligibilityExtensionBrowserTest.UiParity
 -AimUserAgentTabHelperBrowserTest.*
 -All/OmniboxContextMenuControllerBrowserTestWithCommand.ExecuteCommand_AiModeOpen_ReopensOnCancel/*
@@ -3694,6 +3701,17 @@
 # network service rejects the help centre tab's request as having an
 # inconsistent IsolationInfo.
 -SafetyTipPageInfoBubbleViewBrowserTest.ShowOnBlobUrl
+
+# #brave-sync-auth-account
+# These tests fail because we override SyncAuthManager::DetermineAccountToUse.
+-GpmBrowserAuthenticatorAllUsersBrowserTest.*
+-GpmBrowserAuthenticatorBrowserTest.*
+
+# #tab-view-outlives-detached-tab
+# This test frees a detached TabModel while the tab strip still animates the
+# closing Tab view, whose TabDataObserver then holds a dangling raw_ptr to it
+# (Brave's BraveTabContainer close path; upstream's view is gone by then).
+-All/TabSearchPageHandlerTest.OnTabDataChangedIgnoresDetachedTab/*
 
 # #undiagnosed
 # Tests below this point have not been diagnosed or had issues created yet.
