@@ -1510,23 +1510,23 @@ headers that lost the include
   checks. The generated handler includes Brave's mojom additions, so a Brave
   proxy override that only forwarded them can go; upstream's test proxies then
   need stubs for those methods.
-- **Elements migrated from Polymer to Lit**: a
-  `RegisterPolymerTemplateModifications` override no longer applies; port it to
-  a `.html.lit_mangler.ts`. A raw `.html` mangler can't add imports to the
-  generated `.html.ts`; once upstream checks in the `.html.ts`, add them with
-  plaster. A `chromium_src` override of the element's `.ts` that still imports
-  Polymer makes `html_to_wrapper` (which detects the template type from that
-  file) emit a Polymer `getTemplate()` wrapper, and `build_ts` fails on
-  `getHtml`; with neither a Polymer nor a `lit_overriding.js` import, it emits a
-  native one, so delete an override left only re-exporting upstream (cr159:
+- **Elements migrated from Polymer to Lit**: port a
+  `RegisterPolymerTemplateModifications` override to a `.html.lit_mangler.ts`. A
+  raw `.html` mangler can't add imports to the generated `.html.ts`; once
+  upstream checks it in, add them with plaster. A `chromium_src` override of the
+  element's `.ts` that still imports Polymer makes `html_to_wrapper` emit a
+  Polymer `getTemplate()` wrapper, and `build_ts` fails on `getHtml`; with
+  neither a Polymer nor a `lit_overriding.js` import, it emits a native one, so
+  delete an override left only re-exporting upstream (cr159:
   `settings_section.ts`). Port its styles to `injectStyle` from
   `//resources/brave/lit_overriding.js`, and keep importing the elements the
-  template uses, or `lint_ts` reports `web-component-missing-deps`. A
-  `RegisterPolymerComponentReplacement` subclass no longer applies either: add
-  the methods the mangled template binds to the upstream class's prototype from
-  the `br/` module, declared on its type with `declare module '<upstream>.js'`
-  so `getHtml` type-checks, and drop the element's
-  `RegisterPolymerComponentToIgnore`, a no-op for Lit.
+  template uses, or `lint_ts` reports `web-component-missing-deps`. Replace a
+  `RegisterPolymerComponentReplacement` subclass with methods on the upstream
+  prototype, from the `br/` module, declared with
+  `declare module '<upstream>.js'` so `getHtml` type-checks, and drop the
+  element's `RegisterPolymerComponentToIgnore`. Hook pre-render setup on
+  `willUpdate()`: custom elements take `connectedCallback()` from the prototype
+  at `define()`, so patching it is a no-op (cr161).
 - **Templates restructured into nested `${...}` templates**: a mangler can't
   move elements between templates. Remove upstream's element where it is
   (`mangleAll` with a predicate on the nested template) and insert Brave's own
