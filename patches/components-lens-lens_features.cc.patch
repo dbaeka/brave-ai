@@ -1,5 +1,5 @@
 diff --git a/components/lens/lens_features.cc b/components/lens/lens_features.cc
-index e0cedb9e393f29b3cfe9c6830dc6a6cb585eb552..3cc29bfe5471f65d02f7d35bc6f453c32a852fed 100644
+index 58d9cc34a47b77635fb3c76fada10d140e01499a..e1fb70bd92c15fef121962a233fcefe5e5b7bdb4 100644
 --- a/components/lens/lens_features.cc
 +++ b/components/lens/lens_features.cc
 @@ -16,17 +16,12 @@

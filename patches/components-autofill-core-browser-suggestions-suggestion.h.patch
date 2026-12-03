@@ -1,8 +1,8 @@
 diff --git a/components/autofill/core/browser/suggestions/suggestion.h b/components/autofill/core/browser/suggestions/suggestion.h
-index 64f808a8fdc7ecf008652378728568e7ca0bfdd2..9e1c5e3783768702f2f89a8874cd88136fdbd5df 100644
+index afc422c3824563d758ee4394787dd9336876347b..7e5f1d38421a730d4f7d237930dad01eb3263410 100644
 --- a/components/autofill/core/browser/suggestions/suggestion.h
 +++ b/components/autofill/core/browser/suggestions/suggestion.h
-@@ -674,6 +674,8 @@ struct Suggestion {
+@@ -680,6 +680,8 @@ struct Suggestion {
  
    // Returns whether the user is able to focus or select the suggestion.
    bool IsSelectable() const;

@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
-index 94de913349d6e293829f3e2b7349fcfda36e7771..5ba6771df80ea99d935b2dea4a90f4486408a9ff 100644
+index 265351335f549c4867069545e857729900b09c6c..ee88705f75ca6ddd4b761b844da5e1ef5ded19a1 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/multiwindow/MultiWindowUtils.java
 @@ -257,6 +257,7 @@ public class MultiWindowUtils implements ActivityStateListener {

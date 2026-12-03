@@ -1,8 +1,8 @@
 diff --git a/buildtools/checkdeps/checkdeps.py b/buildtools/checkdeps/checkdeps.py
-index aa8537337be072e21e2e60d91b90c998a7b47168..80d7bb73ded0aa1a798523b9dcd4eb1f694997a6 100755
+index 1c454f4356e7d4461af9995f3b368933ccca4ada..509ce9c44c732927e980e4d83e0105569c75a435 100755
 --- a/buildtools/checkdeps/checkdeps.py
 +++ b/buildtools/checkdeps/checkdeps.py
-@@ -355,5 +355,6 @@ def main():
+@@ -560,5 +560,6 @@ def main():
    return deps_checker.Report()
  
  

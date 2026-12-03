@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/actor/execution_engine.cc b/chrome/browser/actor/execution_engine.cc
-index f0b7137a1acb175c32e97ea821cb97e2395535c7..02e8c69158418de9f6f2019577dc10efd0d81e21 100644
+index cf0b9d867afab8b687297522450b52c76b99be55..ea6dd17bcf5d8e093aa1a32402b0fffe3aaab8c6 100644
 --- a/chrome/browser/actor/execution_engine.cc
 +++ b/chrome/browser/actor/execution_engine.cc
-@@ -1707,6 +1707,23 @@ void ExecutionEngine::SafetyChecksForExecutingTool() {
+@@ -1708,6 +1708,23 @@ void ExecutionEngine::SafetyChecksForExecutingTool() {
    content::RenderFrameHost* main_frame = web_contents.GetPrimaryMainFrame();
    const GURL url = GetEffectiveUrlForGating(
        main_frame->GetLastCommittedURL(), main_frame->GetLastCommittedOrigin());
@@ -26,7 +26,7 @@ index f0b7137a1acb175c32e97ea821cb97e2395535c7..02e8c69158418de9f6f2019577dc10ef
    GetOriginGatingChecker().ComputeGatingDecision(
        std::make_unique<PageActionGatingContext>(web_contents.GetWeakPtr()),
        GateableEvent(origin_gating::PageActionEvent{
-@@ -2104,6 +2121,17 @@ const EnterprisePolicyChecker& ExecutionEngine::GetEnterprisePolicyChecker()
+@@ -2105,6 +2122,17 @@ const EnterprisePolicyChecker& ExecutionEngine::GetEnterprisePolicyChecker()
  void ExecutionEngine::IsAcceptableNavigationDestination(
      const GURL& url,
      DecisionCallbackWithReason callback) {

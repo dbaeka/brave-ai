@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/public/mojom/BUILD.gn b/third_party/blink/public/mojom/BUILD.gn
-index 76cab22f958d08ecaa568ffdb14011ba47df705d..e84acb51931fccc3ee73a35c65ab9b4b2e69c298 100644
+index 47ae360b95f8d928f14519b35b9b5cf6e8b07311..0cc3aade17767958096346f03021e416b76156a8 100644
 --- a/third_party/blink/public/mojom/BUILD.gn
 +++ b/third_party/blink/public/mojom/BUILD.gn
 @@ -2,6 +2,7 @@

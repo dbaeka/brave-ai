@@ -1,5 +1,5 @@
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index 33a1301e5329432e8579ee6f945a2faa0bf2c288..bd8b8b2f1a2665a76053149dcdac178899b85cfd 100644
+index e4b563683422c547e087dec30356cf7da2791673..b5b896f43ca2090384698b1bbf5602a412e87a86 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -138,10 +138,12 @@ if (_is_default_toolchain) {
@@ -95,7 +95,7 @@ index 33a1301e5329432e8579ee6f945a2faa0bf2c288..bd8b8b2f1a2665a76053149dcdac1788
  
      # More deps for DFMs.
      if (enable_chrome_android_internal) {
-@@ -2972,6 +2984,7 @@ if (_is_default_toolchain) {
+@@ -2973,6 +2985,7 @@ if (_is_default_toolchain) {
        "java/src/org/chromium/chrome/browser/webapps/WebappRegistry.java",
        "java/src/org/chromium/chrome/browser/xr/scenecore/XrModuleBridge.java",
      ]

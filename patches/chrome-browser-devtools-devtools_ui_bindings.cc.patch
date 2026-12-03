@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/devtools/devtools_ui_bindings.cc b/chrome/browser/devtools/devtools_ui_bindings.cc
-index f1767c77b5f68f3fc311dbb478350ae4755cd25b..93bfcdc99bf07245847e4ccc394dbb62ea4aec25 100644
+index a9038235df66da82c0a1b022d2809acb8ec70a44..5cbc2c019813a3c4a6baa231edef469e49e44101 100644
 --- a/chrome/browser/devtools/devtools_ui_bindings.cc
 +++ b/chrome/browser/devtools/devtools_ui_bindings.cc
-@@ -2419,6 +2419,12 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
+@@ -2430,6 +2430,12 @@ base::DictValue DevToolsUIBindings::GetHostConfigDictionary(Profile* profile) {
            "enabled", base::FeatureList::IsEnabled(
                           ::features::kDevToolsAiAssistanceFirstPromptConsent)));
  

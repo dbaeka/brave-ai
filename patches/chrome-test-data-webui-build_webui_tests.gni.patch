@@ -1,5 +1,5 @@
 diff --git a/chrome/test/data/webui/build_webui_tests.gni b/chrome/test/data/webui/build_webui_tests.gni
-index bc5c7723400f45eec708f715786674d20f815846..4861bd5730bdaca35738c992c0895491ac31b925 100644
+index 9c8df32bd207ad507cde2617b4b7766822d2cb5b..9af613c05381f98d1356c3313ca8dfe411cfc9d4 100644
 --- a/chrome/test/data/webui/build_webui_tests.gni
 +++ b/chrome/test/data/webui/build_webui_tests.gni
 @@ -46,6 +46,9 @@ template("build_webui_tests") {

@@ -1,8 +1,8 @@
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index 81664ac48d5b886bf6fe8888a6caeeefcbecb98d..efeb9118dde445d4655db66e79feddd1a5762e5c 100644
+index 09c47f16da07077549cf60b9467634042629d8cd..5a9d3e8211493bbbfd7661d904222c8f4a52a990 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -3132,9 +3132,13 @@ int WebContentsImpl::GetVirtualKeyboardResizeHeight() {
+@@ -3145,9 +3145,13 @@ int WebContentsImpl::GetVirtualKeyboardResizeHeight() {
  }
  
  bool WebContentsImpl::ShouldDoLearning() {
@@ -16,7 +16,7 @@ index 81664ac48d5b886bf6fe8888a6caeeefcbecb98d..efeb9118dde445d4655db66e79feddd1
  }
  
  void WebContentsImpl::OnAudioStateChanged() {
-@@ -5834,6 +5838,12 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5847,6 +5851,12 @@ FrameTree* WebContentsImpl::CreateNewWindow(
    // SiteInstance is created in a new BrowsingInstance.
    scoped_refptr<SiteInstance> site_instance;
    if (params.opener_suppressed) {
@@ -29,7 +29,7 @@ index 81664ac48d5b886bf6fe8888a6caeeefcbecb98d..efeb9118dde445d4655db66e79feddd1
      if (is_guest) {
        // For guests, noopener windows can be created in a new BrowsingInstance
        // as long as they preserve the guest's StoragePartition.
-@@ -5939,7 +5949,7 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5952,7 +5962,7 @@ FrameTree* WebContentsImpl::CreateNewWindow(
  
    // Save the window for later if we're not suppressing the opener (since it
    // will be shown immediately).

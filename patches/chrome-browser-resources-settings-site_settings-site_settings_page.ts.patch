@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/resources/settings/site_settings/site_settings_page.ts b/chrome/browser/resources/settings/site_settings/site_settings_page.ts
-index d70426a3544879f89174068e173f79b83778a4a5..9dcdff3516c15931e15c5b0b9fbe3b683534580b 100644
+index 0353849f7d52b8ef74ca88aefa906126c33362e4..806a0f6b1617f4f64fc38682467f78e6e6c397dd 100644
 --- a/chrome/browser/resources/settings/site_settings/site_settings_page.ts
 +++ b/chrome/browser/resources/settings/site_settings/site_settings_page.ts
 @@ -8,6 +8,7 @@

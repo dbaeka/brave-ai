@@ -1,5 +1,5 @@
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
-index ae983ed4f83d3c257a59406b3c0e567558f580dc..ab96d63ce7f52022f7e21f590a6c8381a9ca9f4e 100644
+index b926a972dc04b71c25be1273314cfae7b84855f8..4cb9e76e30034b3b16bf150cd812154454d81dbb 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
 @@ -387,6 +387,11 @@ public abstract class FullscreenHtmlApiHandlerBase

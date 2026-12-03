@@ -1,8 +1,8 @@
 diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts b/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts
-index 8f0fadc69b5c62bd98a71eaf7e882ae953df0621..1da5568531b56155dc28cf56cdf7f5848dd4ac91 100644
+index a4ae7b3a3dc3fe19f8d8fc47f9df00d91f5cbc8b..90dc1ab9110e1c59d84a9956068b637fdf64695d 100644
 --- a/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts
 +++ b/chrome/browser/resources/settings/appearance_page/appearance_page_index.ts
-@@ -87,5 +87,3 @@ declare global {
+@@ -92,5 +92,3 @@ declare global {
    }
  }
  

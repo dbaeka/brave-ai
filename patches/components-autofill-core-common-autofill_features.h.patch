@@ -1,5 +1,5 @@
 diff --git a/components/autofill/core/common/autofill_features.h b/components/autofill/core/common/autofill_features.h
-index 936c40ac6d574201aded88db18fcfc5f496b49da..0d99a1b2673d2939a4db4f97f6b15e0add9bc1a1 100644
+index d4d0831048fe0de663122bfd7a0e9cab13b00d94..b03dcc92e71ac64abbc39ad9e0854177824ed753 100644
 --- a/components/autofill/core/common/autofill_features.h
 +++ b/components/autofill/core/common/autofill_features.h
 @@ -108,7 +108,7 @@ COMPONENT_EXPORT(AUTOFILL)

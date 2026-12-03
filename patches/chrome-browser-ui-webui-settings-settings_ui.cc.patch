@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 114ac1d7dfe286cc728dfcec2ca151d419674abc..b1d099b89ef1fa7b0492e78ef92d3e1c3c8d3779 100644
+index 491845fbeb4303a901c9617befbd87985b9571ab..85d2965fc79948161228ecf1f20485ab60eec92e 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -272,7 +272,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

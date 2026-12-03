@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
-index 4145694c0e7cdc29ec6ba70b9241b039a967f62b..caf819e47bae5abfdeb91a18e332be381d5ec394 100644
+index 20685dae8c87b3f587db4d9adc3757162fdbe5e2..41f86d129c868e454c2855dedbe241cdca2eb329 100644
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
 @@ -203,7 +203,7 @@ class BrowserView : public BrowserWindow,

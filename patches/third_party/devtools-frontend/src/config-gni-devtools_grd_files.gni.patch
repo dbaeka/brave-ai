@@ -1,5 +1,5 @@
 diff --git a/config/gni/devtools_grd_files.gni b/config/gni/devtools_grd_files.gni
-index 8d6170269c0bb66288a4ccc469813baa2b848fd5..d47268f447b429fe5049428b26211aa4ef96b78e 100644
+index d2f6c876b09dd2083f7f7c9f7f53e1794225246e..5e11f33edf6d08b1dcedeb1acdb34bbe0f395617 100644
 --- a/config/gni/devtools_grd_files.gni
 +++ b/config/gni/devtools_grd_files.gni
 @@ -9,6 +9,8 @@
@@ -11,7 +11,7 @@ index 8d6170269c0bb66288a4ccc469813baa2b848fd5..d47268f447b429fe5049428b26211aa4
  grd_files_bundled_sources = [
    "front_end/Images/3d-center.svg",
    "front_end/Images/3d-pan.svg",
-@@ -2885,6 +2887,7 @@ grd_files_unbundled_sources = [
+@@ -2889,6 +2891,7 @@ grd_files_unbundled_sources = [
    "front_end/ui/visual_logging/LoggingState.js",
    "front_end/ui/visual_logging/NonDomState.js",
  ]

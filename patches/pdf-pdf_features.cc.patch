@@ -1,8 +1,8 @@
 diff --git a/pdf/pdf_features.cc b/pdf/pdf_features.cc
-index 0bc8e7861d55220103dd1320b157fe6901fd2dbc..b483bc077854a5c10596581b5875b3712a38d246 100644
+index 22a31a10011d019262036fb8c66c478486722d45..b38d37689ff722bd893128affe0a2a4ad85a2fdf 100644
 --- a/pdf/pdf_features.cc
 +++ b/pdf/pdf_features.cc
-@@ -83,10 +83,10 @@ const base::FeatureParam<bool> kPdfInk2TextAnnotationsExtraStyles{
+@@ -87,10 +87,10 @@ const base::FeatureParam<bool> kPdfInk2TextAnnotationsExtraStyles{
  
  #if BUILDFLAG(ENABLE_PDF_SAVE_TO_DRIVE)
  // Saves the PDF file to Google Drive.
