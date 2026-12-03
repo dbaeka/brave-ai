@@ -13,6 +13,7 @@
 #include "base/check.h"
 #include "base/feature_list.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/types/pass_key.h"
 #include "brave/browser/brave_shields/brave_shields_settings_service_factory.h"
 #include "brave/components/brave_perf_predictor/browser/perf_predictor_tab_helper.h"
 #include "brave/components/brave_shields/content/browser/shields_settings_origin.h"
@@ -277,7 +278,8 @@ void BraveShieldsWebContentsObserver::RegisterProfilePrefs(
 
 void BraveShieldsWebContentsObserver::DidStartNavigation(
     NavigationHandle* navigation_handle) {
-  ShieldsSettingsOrigin::OnNavigationStarted(navigation_handle);
+  ShieldsSettingsOrigin::OnNavigationStarted(
+      base::PassKey<BraveShieldsWebContentsObserver>(), navigation_handle);
 #if BUILDFLAG(IS_ANDROID)
   if (!navigation_handle->IsInOutermostMainFrame()) {
     return;
@@ -313,7 +315,8 @@ void BraveShieldsWebContentsObserver::DidStartNavigation(
 
 void BraveShieldsWebContentsObserver::DidFinishNavigation(
     NavigationHandle* navigation_handle) {
-  ShieldsSettingsOrigin::OnNavigationFinished(navigation_handle);
+  ShieldsSettingsOrigin::OnNavigationFinished(
+      base::PassKey<BraveShieldsWebContentsObserver>(), navigation_handle);
 #if BUILDFLAG(IS_ANDROID)
   if (!ua_override_swapped_ || !navigation_handle->IsInOutermostMainFrame() ||
       !navigation_handle->HasCommitted()) {
@@ -336,13 +339,15 @@ void BraveShieldsWebContentsObserver::DidOpenRequestedURL(
     ui::PageTransition transition,
     bool started_from_context_menu,
     bool renderer_initiated) {
-  ShieldsSettingsOrigin::SetForNewWindow(new_contents,
-                                         source_render_frame_host);
+  ShieldsSettingsOrigin::SetForNewWindow(
+      base::PassKey<BraveShieldsWebContentsObserver>(), new_contents,
+      source_render_frame_host);
 }
 
 void BraveShieldsWebContentsObserver::ReadyToCommitNavigation(
     NavigationHandle* navigation_handle) {
-  ShieldsSettingsOrigin::OnReadyToCommitNavigation(navigation_handle);
+  ShieldsSettingsOrigin::OnReadyToCommitNavigation(
+      base::PassKey<BraveShieldsWebContentsObserver>(), navigation_handle);
 
   // Ignore same document navigations.
   if (navigation_handle->IsSameDocument()) {
