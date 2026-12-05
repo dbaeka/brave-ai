@@ -15,6 +15,11 @@
 #include "brave/browser/translate/brave_translate_prefs_migration.h"
 #include "brave/browser/ui/bookmark/brave_bookmark_prefs.h"
 #include "brave/browser/ui/focus_mode/focus_mode_prefs.h"
+#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE) && !BUILDFLAG(IS_ANDROID)
+#include "brave/browser/ai_chat/external_agent_bridge/bridge_prefs.h"
+#include "brave/browser/ui/views/agent_overlay/agent_overlay_prefs.h"
+#endif
 #include "brave/browser/ui/omnibox/brave_omnibox_client_impl.h"
 #include "brave/common/pref_names.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
@@ -426,6 +431,10 @@ void RegisterProfilePrefsForMigration(
 }
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE) && !BUILDFLAG(IS_ANDROID)
+  ai_chat::agent_overlay_prefs::RegisterProfilePrefs(registry);
+  ai_chat::external_agent_bridge::prefs::RegisterProfilePrefs(registry);
+#endif
   brave_shields::BraveShieldsWebContentsObserver::RegisterProfilePrefs(
       registry);
 

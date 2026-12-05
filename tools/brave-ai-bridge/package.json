@@ -1,0 +1,9 @@
+{
+  "name": "@brave/ai-bridge-cli",
+  "version": "1.0.0",
+  "description": "Local CLI for Brave's external-agent bridge",
+  "type": "module",
+  "bin": { "brave-ai": "bin/brave-ai.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test" }
+}

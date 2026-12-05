@@ -1,0 +1,56 @@
+diff --git a/chrome/browser/actor/ui/actor_ui_window_controller.cc b/chrome/browser/actor/ui/actor_ui_window_controller.cc
+index ccfc10ceaed61c742a0bfae96e3cdbba0a54a2b5..8a40369e7920dde021be8d6fd280e0b6e3ba788d 100644
+--- a/chrome/browser/actor/ui/actor_ui_window_controller.cc
++++ b/chrome/browser/actor/ui/actor_ui_window_controller.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "chrome/browser/actor/ui/actor_ui_window_controller.h"
+ 
++#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++#include "brave/components/ai_chat/core/common/features.h"
++#endif
+ #include "chrome/browser/actor/actor_keyed_service.h"
+ #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
+ #include "chrome/browser/actor/ui/actor_ui_metrics.h"
+@@ -22,6 +26,19 @@
+ #include "ui/views/controls/webview/webview.h"
+ 
+ namespace actor::ui {
++namespace {
++bool IsMagicCursorChipEnabled(Profile* profile) {
++  if (base::FeatureList::IsEnabled(features::kGlicActorUiMagicCursorChip)) {
++    return true;
++  }
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++  return profile->IsAIChatAgent() &&
++         ai_chat::features::IsAIChatAgentProfileEnabled();
++#else
++  return false;
++#endif
++}
++}  // namespace
+ 
+ ActorUiContentsContainerController::ActorUiContentsContainerController(
+     views::WebView* contents_container_view,
+@@ -90,8 +107,8 @@
+                 base::BindRepeating(&ActorUiContentsContainerController::
+                                         OnActorOverlayBackgroundChange,
+                                     weak_ptr_factory_.GetWeakPtr())));
+-        if (base::FeatureList::IsEnabled(
+-                features::kGlicActorUiMagicCursorChip)) {
++        if (IsMagicCursorChipEnabled(Profile::FromBrowserContext(
++                tab->GetContents()->GetBrowserContext()))) {
+           actor_ui_tab_controller_callback_runners_.push_back(
+               tab_controller->RegisterCursorChipTextChange(base::BindRepeating(
+                   &ActorUiContentsContainerController::OnCursorChipTextChanged,
+@@ -249,7 +266,8 @@
+   overlay_->SetBorderGlowVisibility(state.border_glow_visible);
+   // Re-send the attached tab's chip text. The overlay drops text sent before
+   // its WebUI exists, and is reused when the container switches tabs.
+-  if (base::FeatureList::IsEnabled(features::kGlicActorUiMagicCursorChip)) {
++  if (IsMagicCursorChipEnabled(Profile::FromBrowserContext(
++          web_contents()->GetBrowserContext()))) {
+     if (auto* tab_controller = GetActorUiTabController()) {
+       overlay_->SetCursorChip(tab_controller->GetCursorChipText());
+     }

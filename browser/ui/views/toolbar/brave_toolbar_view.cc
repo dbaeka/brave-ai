@@ -70,6 +70,7 @@
 #if BUILDFLAG(ENABLE_AI_CHAT)
 #include "brave/browser/ai_chat/ai_chat_utils.h"
 #include "brave/browser/ui/views/toolbar/ai_chat_button.h"
+#include "brave/components/ai_chat/core/common/features.h"
 #include "brave/components/ai_chat/core/common/pref_names.h"
 #endif
 
@@ -797,9 +798,12 @@ void BraveToolbarView::OnVerticalTabTogglePressed() {
 }
 
 void BraveToolbarView::CreateWorkspaceButtonIfNeeded() {
-  // Only show the spaces button if the feature is enabled and this is a regular
-  // browser window (not private, not PWA/popup/PIP/etc).
-  if (!base::FeatureList::IsEnabled(features::kWorkspaces) ||
+  bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  show_spaces |= browser_->GetProfile()->IsAIChatAgent() &&
+                 ai_chat::features::IsAIChatAgentProfileEnabled();
+#endif
+  if (!show_spaces ||
       browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL ||
       browser_->GetProfile()->IsOffTheRecord()) {
     return;

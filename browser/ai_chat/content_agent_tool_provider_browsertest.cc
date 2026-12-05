@@ -10,16 +10,22 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_writer.h"
 #include "base/path_service.h"
+#include "base/run_loop.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/test_future.h"
+#include "base/unguessable_token.h"
 #include "base/values.h"
 #include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
+#include "brave/browser/ai_chat/external_agent_task_registry.h"
+#include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
+#include "brave/browser/ui/views/workspaces/workspaces_bubble_view.h"
 #include "brave/components/ai_chat/core/browser/tools/tool.h"
 #include "brave/components/ai_chat/core/browser/utils.h"
 #include "brave/components/ai_chat/core/common/features.h"
@@ -36,10 +42,12 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_features.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/actor/core/actor_features.h"
+#include "components/grit/brave_components_strings.h"
 #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
 #include "components/optimization_guide/proto/features/actions_data.pb.h"
 #include "components/tabs/public/tab_interface.h"
@@ -48,7 +56,17 @@
 #include "net/dns/mock_host_resolver.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/base/l10n/l10n_util.h"
+#include "ui/events/base_event_utils.h"
+#include "ui/events/event.h"
+#include "ui/views/bubble/bubble_dialog_delegate_view.h"
+#include "ui/views/controls/button/label_button.h"
+#include "ui/views/controls/label.h"
+#include "ui/views/test/button_test_api.h"
+#include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 #include "url/url_constants.h"
 
 #if BUILDFLAG(ENABLE_CONTAINERS)
@@ -57,13 +75,46 @@
 #include "brave/components/containers/core/browser/containers_service.h"
 #include "brave/components/containers/core/browser/temporary_container.h"
 #include "brave/components/containers/core/mojom/containers.mojom.h"
-#include "components/grit/brave_components_strings.h"
-#include "ui/base/l10n/l10n_util.h"
 #endif  // BUILDFLAG(ENABLE_CONTAINERS)
 
 namespace ai_chat {
 
 namespace {
+
+views::LabelButton* FindButtonByText(views::View* root,
+                                     const std::u16string& text) {
+  if (auto* button = views::AsViewClass<views::LabelButton>(root);
+      button && button->GetText() == text) {
+    return button;
+  }
+  for (views::View* child : root->children()) {
+    if (auto* button = FindButtonByText(child, text)) {
+      return button;
+    }
+  }
+  return nullptr;
+}
+
+bool HasLabelText(views::View* root, const std::u16string& text) {
+  if (auto* label = views::AsViewClass<views::Label>(root);
+      label && label->GetText() == text) {
+    return true;
+  }
+  for (views::View* child : root->children()) {
+    if (HasLabelText(child, text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void ClickSpaceButton(views::Button* button) {
+  const ui::MouseEvent event(ui::EventType::kMousePressed, gfx::Point(),
+                             gfx::Point(), ui::EventTimeForNow(),
+                             ui::EF_LEFT_MOUSE_BUTTON,
+                             ui::EF_LEFT_MOUSE_BUTTON);
+  views::test::ButtonTestApi(button).NotifyClick(event);
+}
 
 // Concatenate the text of all text content blocks in a tool result.
 std::string GetContentBlocksText(const Tool::ToolResult& blocks) {
@@ -330,6 +381,268 @@ IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
   // Should not have opened a second new tab
   EXPECT_EQ(agent_browser_window_->GetTabStripModel()->count(),
             initial_tab_count + 1);
+}
+
+IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
+                       ExternalTasksEnforceOwnershipAndUserTakeover) {
+  auto* actor_service =
+      actor::ActorKeyedServiceFactory::GetActorKeyedService(GetProfile());
+  auto* service = ExternalAgentTaskRegistryFactory::GetForProfile(GetProfile());
+  ASSERT_TRUE(service);
+  EXPECT_EQ(service,
+            ExternalAgentTaskRegistryFactory::GetForProfile(GetProfile()));
+  EXPECT_EQ(nullptr, ExternalAgentTaskRegistryFactory::GetForProfile(
+                         browser()->GetProfile()));
+  auto& registry = *service;
+  const auto first_owner = base::UnguessableToken::Create();
+  const auto second_owner = base::UnguessableToken::Create();
+  const GURL allowed_url = embedded_https_test_server().GetURL("/title1.html");
+  const url::Origin origin = url::Origin::Create(allowed_url);
+  EXPECT_TRUE(
+      registry.CreateTask(first_owner, url::Origin(), u"first").is_null());
+  EXPECT_TRUE(registry.CreateTask(base::UnguessableToken(), origin, u"first")
+                  .is_null());
+  EXPECT_TRUE(registry.CreateTask(first_owner, origin, u"").is_null());
+  const actor::TaskId first_task =
+      registry.CreateTask(first_owner, origin, u"first");
+  const actor::TaskId second_task =
+      registry.CreateTask(second_owner, origin, u"second");
+  ASSERT_FALSE(first_task.is_null());
+  ASSERT_FALSE(second_task.is_null());
+
+  base::test::TestFuture<tabs::TabHandle> first_future;
+  registry.CreateTab(first_owner, first_task, first_future.GetCallback());
+  const tabs::TabHandle first_tab = first_future.Take();
+  ASSERT_TRUE(first_tab.Get());
+  base::test::TestFuture<tabs::TabHandle> second_future;
+  registry.CreateTab(second_owner, second_task, second_future.GetCallback());
+  const tabs::TabHandle second_tab = second_future.Take();
+  ASSERT_TRUE(second_tab.Get());
+  EXPECT_NE(first_tab, second_tab);
+  auto spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 2u);
+  EXPECT_EQ(spaces[0].name, u"first");
+  EXPECT_EQ(spaces[0].state,
+            ExternalAgentTaskRegistry::SpaceState::kAgentControl);
+  ASSERT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_EQ(spaces[0].tabs[0], first_tab);
+
+  GURL url;
+  std::u16string title;
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  ASSERT_TRUE(
+      content::NavigateToURL(first_tab.Get()->GetContents(), allowed_url));
+  ASSERT_TRUE(
+      content::NavigateToURL(second_tab.Get()->GetContents(), allowed_url));
+  EXPECT_TRUE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  EXPECT_FALSE(
+      registry.Observe(second_owner, first_task, first_tab, &url, &title));
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, second_tab, &url, &title));
+  EXPECT_FALSE(
+      registry.Observe(first_owner, second_task, second_tab, &url, &title));
+
+  ASSERT_TRUE(registry.PauseForUser(first_task));
+  EXPECT_TRUE(actor_service->GetTask(first_task)->IsUnderUserControl());
+  spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 2u);
+  EXPECT_EQ(spaces[0].state,
+            ExternalAgentTaskRegistry::SpaceState::kUserControl);
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  EXPECT_TRUE(
+      registry.Observe(second_owner, second_task, second_tab, &url, &title));
+  base::test::TestFuture<tabs::TabHandle> paused_future;
+  registry.CreateTab(first_owner, first_task, paused_future.GetCallback());
+  EXPECT_FALSE(paused_future.Take().Get());
+  ASSERT_TRUE(registry.ResumeFromUser(first_task));
+  EXPECT_TRUE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+
+  // A takeover originating in Actor, rather than the registry, also gates
+  // access.
+  actor_service->GetTask(first_task)->Pause(/*from_actor=*/false);
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  ASSERT_TRUE(registry.ResumeFromUser(first_task));
+  EXPECT_TRUE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+
+  const GURL outside_url = embedded_test_server()->GetURL("/title1.html");
+  const GURL redirect_url = embedded_https_test_server().GetURL(
+      "/server-redirect?" + outside_url.spec());
+  ASSERT_TRUE(content::NavigateToURL(first_tab.Get()->GetContents(),
+                                     redirect_url, outside_url));
+  url = GURL("https://unchanged.example/");
+  title = u"unchanged";
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  EXPECT_EQ(url, GURL("https://unchanged.example/"));
+  EXPECT_EQ(title, u"unchanged");
+
+  registry.Disconnect(first_owner);
+  EXPECT_FALSE(
+      registry.Observe(first_owner, first_task, first_tab, &url, &title));
+  EXPECT_TRUE(
+      registry.Observe(second_owner, second_task, second_tab, &url, &title));
+  ASSERT_TRUE(registry.StopForUser(second_task));
+  EXPECT_TRUE(second_tab.Get());
+  EXPECT_FALSE(
+      registry.Observe(second_owner, second_task, second_tab, &url, &title));
+  EXPECT_FALSE(registry.ResumeFromUser(second_task));
+  EXPECT_FALSE(registry.StopForUser(second_task));
+  registry.Disconnect(second_owner);
+  spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].name, u"second");
+  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  ASSERT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_EQ(spaces[0].tabs[0], second_tab);
+}
+
+IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
+                       ExternalTabCreationDoesNotOutliveTakeover) {
+  auto* actor_service =
+      actor::ActorKeyedServiceFactory::GetActorKeyedService(GetProfile());
+  ExternalAgentTaskRegistry registry(GetProfile(), actor_service);
+  const auto owner = base::UnguessableToken::Create();
+  const url::Origin origin =
+      url::Origin::Create(embedded_https_test_server().GetURL("/title1.html"));
+  const actor::TaskId task = registry.CreateTask(owner, origin, u"race");
+  ASSERT_FALSE(task.is_null());
+
+  base::test::TestFuture<tabs::TabHandle> future;
+  registry.CreateTab(owner, task, future.GetCallback());
+  ASSERT_TRUE(registry.PauseForUser(task));
+  ASSERT_TRUE(registry.ResumeFromUser(task));
+  EXPECT_FALSE(future.Take().Get());
+
+  base::test::TestFuture<tabs::TabHandle> next_future;
+  registry.CreateTab(owner, task, next_future.GetCallback());
+  const tabs::TabHandle tab = next_future.Take();
+  ASSERT_TRUE(tab.Get());
+  ASSERT_TRUE(registry.PauseForUser(task));
+  ASSERT_TRUE(registry.StopForUser(task));
+  EXPECT_TRUE(tab.Get());
+  EXPECT_FALSE(registry.ResumeFromUser(task));
+  const auto spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  ASSERT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_EQ(spaces[0].tabs[0], tab);
+}
+
+IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
+                       ExternalStopPreservesPendingTab) {
+  auto* actor_service =
+      actor::ActorKeyedServiceFactory::GetActorKeyedService(GetProfile());
+  ExternalAgentTaskRegistry registry(GetProfile(), actor_service);
+  const auto owner = base::UnguessableToken::Create();
+  const url::Origin origin =
+      url::Origin::Create(embedded_https_test_server().GetURL("/title1.html"));
+  const actor::TaskId task = registry.CreateTask(owner, origin, u"pending");
+  ASSERT_FALSE(task.is_null());
+
+  base::test::TestFuture<tabs::TabHandle> future;
+  registry.CreateTab(owner, task, future.GetCallback());
+  ASSERT_TRUE(registry.StopForUser(task));
+  EXPECT_FALSE(future.Take().Get());
+  const auto spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  ASSERT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_TRUE(spaces[0].tabs[0].Get());
+}
+
+IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
+                       ExternalActorStopPreservesUserSpace) {
+  auto* actor_service =
+      actor::ActorKeyedServiceFactory::GetActorKeyedService(GetProfile());
+  ExternalAgentTaskRegistry registry(GetProfile(), actor_service);
+  const auto owner = base::UnguessableToken::Create();
+  const url::Origin origin =
+      url::Origin::Create(embedded_https_test_server().GetURL("/title1.html"));
+  const actor::TaskId task = registry.CreateTask(owner, origin, u"actor stop");
+  ASSERT_FALSE(task.is_null());
+  base::test::TestFuture<tabs::TabHandle> future;
+  registry.CreateTab(owner, task, future.GetCallback());
+  const tabs::TabHandle tab = future.Take();
+  ASSERT_TRUE(tab.Get());
+
+  actor_service->StopTask(task,
+                          actor::ActorTask::StoppedReason::kStoppedByUser);
+  EXPECT_TRUE(tab.Get());
+  EXPECT_FALSE(registry.ResumeFromUser(task));
+  registry.Disconnect(owner);
+  const auto spaces = registry.GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  ASSERT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_EQ(spaces[0].tabs[0], tab);
+}
+
+IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
+                       AgentSpacesExposeTakeoverReturnAndStop) {
+  auto* registry =
+      ExternalAgentTaskRegistryFactory::GetForProfile(GetProfile());
+  ASSERT_TRUE(registry);
+  const auto owner = base::UnguessableToken::Create();
+  const url::Origin origin =
+      url::Origin::Create(embedded_https_test_server().GetURL("/title1.html"));
+  const actor::TaskId task = registry->CreateTask(owner, origin, u"First task");
+  ASSERT_FALSE(task.is_null());
+  base::test::TestFuture<tabs::TabHandle> future;
+  registry->CreateTab(owner, task, future.GetCallback());
+  const tabs::TabHandle tab = future.Take();
+  ASSERT_TRUE(tab.Get());
+
+  auto* anchor = BrowserView::GetBrowserViewForBrowser(agent_browser_window_);
+  ASSERT_TRUE(anchor);
+  // One bubble stays open: each control click updates the registry, and the
+  // spaces-changed refresh rebuilds the rows in place.
+  auto bubble = std::make_unique<WorkspacesBubbleView>(anchor, GetProfile(),
+                                                       base::DoNothing());
+  auto widget = views::BubbleDialogDelegate::CreateBubble(bubble.get(),
+                                                          base::DoNothing());
+  widget->Show();
+  views::View* contents = bubble->GetContentsView();
+  auto click = [&](int button_id) {
+    auto* button =
+        FindButtonByText(contents, l10n_util::GetStringUTF16(button_id));
+    ASSERT_TRUE(button);
+    ClickSpaceButton(button);
+    base::RunLoop().RunUntilIdle();
+  };
+
+  EXPECT_TRUE(FindButtonByText(contents, u"First task"));
+  EXPECT_TRUE(HasLabelText(contents,
+                           l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RUNNING)));
+  click(IDS_AGENT_SPACE_TAKE_OVER_BUTTON);
+  auto spaces = registry->GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state,
+            ExternalAgentTaskRegistry::SpaceState::kUserControl);
+  EXPECT_TRUE(HasLabelText(
+      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_TAKEOVER)));
+
+  click(IDS_AGENT_SPACE_RETURN_BUTTON);
+  spaces = registry->GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state,
+            ExternalAgentTaskRegistry::SpaceState::kAgentControl);
+  EXPECT_TRUE(HasLabelText(contents,
+                           l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RUNNING)));
+
+  click(IDS_AGENT_SPACE_STOP_BUTTON);
+  spaces = registry->GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  EXPECT_FALSE(FindButtonByText(
+      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STOP_BUTTON)));
+  EXPECT_TRUE(tab.Get());
+  widget->CloseNow();
 }
 
 #if BUILDFLAG(ENABLE_CONTAINERS)

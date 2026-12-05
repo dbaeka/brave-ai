@@ -1,0 +1,75 @@
+diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.cc b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
+index 3868d1b37db65ef3dca8346b5b879192e93ef23b..26525af899f4a9564ea0c08414dcd9756da98ef9 100644
+--- a/chrome/browser/actor/ui/actor_ui_tab_controller.cc
++++ b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
+@@ -8,6 +8,10 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/concurrent_closures.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++#include "brave/components/ai_chat/core/common/features.h"
++#endif
+ #include "chrome/browser/actor/actor_keyed_service.h"
+ #include "chrome/browser/actor/actor_task.h"
+ #include "chrome/browser/actor/ui/actor_border_view_controller.h"
+@@ -29,6 +33,17 @@
+ namespace actor::ui {
+ using ::tabs::TabInterface;
+ 
++namespace {
++bool IsBraveAgentProfile(Profile* profile) {
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++  return profile->IsAIChatAgent() &&
++         ai_chat::features::IsAIChatAgentProfileEnabled();
++#else
++  return false;
++#endif
++}
++}  // namespace
++
+ void LogAndIgnoreCallbackError(const std::string_view source_name,
+                                bool result) {
+   if (!result) {
+@@ -159,18 +174,29 @@
+   // TODO(crbug.com/454339982): Use ConcurrentCallback for each UI component to
+   // signal if their update was successful or not, rather than just signaling
+   // that the update is complete.
+   base::ConcurrentClosures concurrent_closures;
++  const bool is_brave_agent_profile =
++      IsBraveAgentProfile(actor_keyed_service_->GetProfile());
+   // Actor Overlay
+   if (features::kGlicActorUiOverlay.Get() &&
+       on_actor_overlay_state_changed_callback_) {
++    ActorOverlayState overlay_state = current_ui_tab_state_.actor_overlay;
++    if (is_brave_agent_profile) {
++      overlay_state.border_glow_visible = false;
++    }
+     on_actor_overlay_state_changed_callback_.Run(
+-        ComputeActorOverlayVisibility(), current_ui_tab_state_.actor_overlay,
++        ComputeActorOverlayVisibility(), overlay_state,
+         concurrent_closures.CreateClosure());
+   }
+   // Handoff Button
+   if (features::kGlicActorUiHandoffButton.Get() && handoff_button_controller_) {
++    HandoffButtonState handoff_state = current_ui_tab_state_.handoff_button;
++    if (is_brave_agent_profile) {
++      handoff_state.is_active = false;
++    }
+     handoff_button_controller_->UpdateState(
+-        current_ui_tab_state_.handoff_button, ComputeHandoffButtonVisibility(),
++        handoff_state,
++        is_brave_agent_profile ? false : ComputeHandoffButtonVisibility(),
+         concurrent_closures.CreateClosure());
+   }
+   // Tab Indicator
+@@ -201,7 +227,8 @@
+           ActorBorderViewController::From(tab_->GetBrowserWindowInterface())) {
+     controller->SetGlowEnabled(
+         base::to_address(tab_),
+-        current_ui_tab_state_.border_glow_visible && tab_->IsSelected());
++        !IsBraveAgentProfile(actor_keyed_service_->GetProfile()) &&
++            current_ui_tab_state_.border_glow_visible && tab_->IsSelected());
+   }
+   std::move(callback).Run();
+ }

@@ -969,6 +969,56 @@
   <message name="IDS_CHAT_UI_CONTENT_AGENT_CONTAINER_NAME" desc="Name of the container that keeps the AI's browsing for a conversation separate from the user's own cookies and site data. Shown in the tooltip and hover card of a tab the AI opened.">
     Leo AI browsing
   </message>
+  <message name="IDS_AGENT_SPACES_HEADING" desc="Heading for active and user-owned agent task spaces">
+    Agent spaces
+  </message>
+  <message name="IDS_AGENT_SPACES_EMPTY" desc="Message shown when there are no agent task spaces">
+    No agent spaces yet
+  </message>
+  <message name="IDS_AGENT_SPACE_RUNNING" desc="Status of a space controlled by an agent">
+    Running
+  </message>
+  <message name="IDS_AGENT_SPACE_TAKEOVER" desc="Status of a space that is waiting for the user to act, either because the user took over or the agent handed back control">
+    Need your action
+  </message>
+  <message name="IDS_AGENT_SPACE_RESUME_REFUSED" desc="Shown when the user asks to return control to an agent but the task can no longer be resumed">
+    Couldn’t return control. This task can’t be resumed.
+  </message>
+  <message name="IDS_AGENT_OVERLAY_AGENT_CONTROL" desc="Status line in the floating control bar while an agent controls the window">
+    Agent is in control
+  </message>
+  <message name="IDS_AGENT_OVERLAY_DRAG_HANDLE" desc="Accessible name of the grip used to move the floating agent control bar">
+    Move agent controls
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_COUNT" desc="Header of the agent spaces overview showing how many spaces exist">
+    {COUNT, plural,
+      =1 {1 Space}
+      other {# Spaces}}
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_STOPPED_CHIP" desc="Chip on an overview card for an agent space that was stopped and is now owned by the user">
+    Stopped
+  </message>
+  <message name="IDS_AGENT_OVERLAY_ACCESSIBLE_NAME" desc="Accessible name of the floating control bar shown while an agent works in a window">
+    Agent task controls
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_BUTTON" desc="Button that opens an overview of all agent spaces">
+    Open overview
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_TITLE" desc="Title of the window listing all agent spaces">
+    Agent spaces
+  </message>
+  <message name="IDS_AGENT_SPACE_USER_OWNED" desc="Status of a stopped agent space now owned by the user">
+    Your space
+  </message>
+  <message name="IDS_AGENT_SPACE_TAKE_OVER_BUTTON" desc="Button to take control of an agent space">
+    Take over
+  </message>
+  <message name="IDS_AGENT_SPACE_RETURN_BUTTON" desc="Button to return control of a space to its agent">
+    Return to agent
+  </message>
+  <message name="IDS_AGENT_SPACE_STOP_BUTTON" desc="Button to stop an agent and keep its space and tabs">
+    Stop
+  </message>
   <message name="IDS_CHAT_UI_PERMISSION_CHALLENGE_HEADER" desc="Heading for permission challenge" formatter_data="webui=AiChat">
     Security warning
   </message>
@@ -1103,5 +1153,18 @@
   </message>
   <message name="IDS_CHAT_UI_DEEP_RESEARCH_ERROR" desc="Deep research error message with error details" formatter_data="webui=AiChat">
     Research error: <ph name="ERROR">$1<ex>Service timeout</ex></ph>
+  </message>
+  <!-- External agent bridge consent dialog -->
+  <message name="IDS_AGENT_BRIDGE_CONSENT_TITLE" desc="Title for consent prompt when an external coding agent requests access to a browser task">
+    Allow external agent?
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_BODY" desc="Names the external client, granted web origin, and task name in an access consent prompt">
+    <ph name="CLIENT">$1<ex>claude-code</ex></ph> requests access to <ph name="ORIGIN">$2<ex>https://example.com</ex></ph> for task “<ph name="TASK">$3<ex>Research</ex></ph>”.
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_ALLOW" desc="Allow button on external agent bridge consent dialog">
+    Allow
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_DENY" desc="Deny button on external agent bridge consent dialog">
+    Deny
   </message>
 </grit-part>

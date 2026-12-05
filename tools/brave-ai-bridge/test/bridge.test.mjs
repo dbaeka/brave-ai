@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { BridgeClient, BridgeError, discoverEndpoint } from '../src/client.mjs';
+import { SessionStore } from '../src/session-store.mjs';
+import { runScript } from '../src/run.mjs';
+
+const secret = 'a'.repeat(64);
+const session = 'b'.repeat(32);
+const cli = fileURLToPath(new URL('../bin/brave-ai.mjs', import.meta.url));
+
+async function fixture(handler = async (req) => defaultResult(req)) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'brave-ai-test-'));
+  const socketPath = path.join(dir, 'bridge.sock');
+  const requests = [];
+  const sockets = new Set();
+  let server;
+  const srv = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    let buffer = '';
+    socket.on('data', async (chunk) => {
+      buffer += chunk.toString();
+      for (;;) {
+        const end = buffer.indexOf('\n');
+        if (end < 0) break;
+        const req = JSON.parse(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
+        requests.push(req);
+        try {
+          const reply = await handler(req, socket, requests);
+          if (reply !== null) socket.write(`${JSON.stringify({ id: req.id, ...reply })}\n`);
+        } catch (error) { socket.write(`${JSON.stringify({ id: req.id, error: { code: error.code || 'failed', message: error.message } })}\n`); }
+      }
+    });
+  });
+  await new Promise((resolve) => srv.listen(socketPath, resolve));
+  server = srv;
+  const endpoint = { protocol: 1, socket: socketPath, secret, pid: process.pid, browser: 'Brave' };
+  const discovery = path.join(dir, 'bridge.json');
+  await fs.writeFile(discovery, JSON.stringify(endpoint), { mode: 0o600 });
+  return {
+    dir, discovery, endpoint, requests,
+    async close() { for (const socket of sockets) socket.destroy(); await new Promise((resolve) => server.close(resolve)); await fs.rm(dir, { recursive: true, force: true }); },
+  };
+}
+function defaultResult(req) {
+  if (req.method === 'hello') return { result: { protocol: 1, browser_version: 'test', session, resumed: Boolean(req.params.session) } };
+  if (req.method === 'session.close' || req.method === 'space.setAction' || req.method === 'space.finish') return { result: {} };
+  if (req.method === 'space.create') return { result: { task_id: 'task-1' } };
+  if (req.method === 'space.createTab') return { result: { tab_id: 7 } };
+  if (req.method === 'space.observe') return { result: { url: 'https://example.com/', title: 'Example' } };
+  if (req.method === 'space.status') return { result: { state: 'agent', tabs: [7], action: '' } };
+  return { error: { code: 'unknown_method', message: 'Unknown method' } };
+}
+async function connected(f, options = {}) {
+  const client = new BridgeClient(f.endpoint, options);
+  const hello = await client.hello();
+  return { client, hello };
+}
+function runCli(args, env = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [cli, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = ''; let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (x) => { stdout += x; });
+    child.stderr.setEncoding('utf8').on('data', (x) => { stderr += x; });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+test('discovery reports missing, insecure, and dead endpoints', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'brave-ai-discovery-'));
+  await assert.rejects(discoverEndpoint({ file: path.join(dir, 'missing') }), /discovery file not found/);
+  const unsafe = path.join(dir, 'unsafe.json');
+  await fs.writeFile(unsafe, '{}', { mode: 0o644 });
+  await assert.rejects(discoverEndpoint({ file: unsafe }), /permissions must be 0600/);
+  const stale = path.join(dir, 'stale.json');
+  await fs.writeFile(stale, JSON.stringify({ protocol: 1, socket: path.join(dir, 'none.sock'), secret, pid: 2147483647 }), { mode: 0o600 });
+  await assert.rejects(discoverEndpoint({ file: stale }), /stale/);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('discovery reports connect refused without attempting browser startup', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'brave-ai-refused-'));
+  const endpoint = { protocol: 1, socket: path.join(dir, 'absent.sock'), secret, pid: process.pid };
+  const client = new BridgeClient(endpoint);
+  await assert.rejects(client.connect(), /Cannot connect.*stale endpoint/);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test('hello sends the secret but never exposes it in CLI output', async () => {
+  const f = await fixture();
+  try {
+    const result = await runCli(['hello'], { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir });
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).protocol, 1);
+    assert.ok(!result.stdout.includes(secret));
+    assert.ok(!result.stderr.includes(secret));
+    assert.equal(f.requests[0].params.secret, secret);
+  } finally { await f.close(); }
+});
+
+test('session resumes after disconnect and session_not_found retries without session', async () => {
+  const f = await fixture();
+  try {
+    const first = await connected(f);
+    first.client.close();
+    const next = await connected(f, { session: first.hello.session });
+    assert.equal(next.hello.resumed, true);
+    next.client.close();
+    let firstSessionHello = true;
+    const retry = await fixture((req) => {
+      if (req.method === 'hello' && req.params.session && firstSessionHello) {
+        firstSessionHello = false;
+        return { error: { code: 'session_not_found', message: 'expired' } };
+      }
+      return { result: defaultResult(req).result };
+    });
+    try {
+      const c = new BridgeClient(retry.endpoint, { session });
+      await c.hello();
+      assert.equal(retry.requests.length, 2);
+      assert.equal(retry.requests[0].params.session, session);
+      assert.equal(Object.hasOwn(retry.requests[1].params, 'session'), false);
+      c.close();
+    } finally { await retry.close(); }
+  } finally { await f.close(); }
+});
+
+test('client enforces outgoing and incoming frame caps', async () => {
+  const f = await fixture();
+  try {
+    const { client } = await connected(f);
+    await assert.rejects(client.call('space.create', { name: 'x'.repeat(70_000), origin: 'https://example.com' }), /65536-byte/);
+    client.close();
+  } finally { await f.close(); }
+  const huge = await fixture((req, socket) => {
+    if (req.method === 'hello') return { result: { protocol: 1, session, resumed: false } };
+    socket.write(JSON.stringify({ id: req.id, result: { payload: 'x'.repeat(65_540) } }) + '\n');
+    return null;
+  });
+  try {
+    const { client } = await connected(huge);
+    await assert.rejects(client.call('space.status', {}), /65536-byte/);
+    client.close();
+  } finally { await huge.close(); }
+});
+
+test('request timeout and consent_timeout retain protocol error codes', async () => {
+  const f = await fixture(async (req) => {
+    if (req.method === 'space.create') return { error: { code: 'consent_timeout', message: 'Consent expired' } };
+    if (req.method === 'space.status') return null;
+    return { result: defaultResult(req).result };
+  });
+  try {
+    const { client } = await connected(f, { timeout: 20 });
+    await assert.rejects(client.call('space.create', {}, { timeout: 70_000 }), (error) => error instanceof BridgeError && error.code === 'consent_timeout');
+    await assert.rejects(client.call('space.status', {}), (error) => error instanceof BridgeError && error.code === 'failed' && /timed out/.test(error.message));
+    client.close();
+  } finally { await f.close(); }
+});
+
+test('CLI rejects unknown flags with nonzero status and human stderr', async () => {
+  const f = await fixture();
+  try {
+    const result = await runCli(['action', '--task', 'task-1', '--wat', 'no'], { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Unknown flag: --wat/);
+    assert.equal(result.stdout, '');
+  } finally { await f.close(); }
+});
+
+test('run mode offers multi-step API over one connection', async () => {
+  const f = await fixture();
+  try {
+    const { client } = await connected(f);
+    const value = await runScript("const space = await brave.createSpace({name:'Research', origin:'https://example.com'}); const tab = await space.createTab(); const observed = await space.observe(tab); await space.setAction('Reading'); const status = await space.status(); await space.finish(); return {taskId:space.taskId, tab, observed, status};", client);
+    assert.deepEqual(value, { taskId: 'task-1', tab: 7, observed: { url: 'https://example.com/', title: 'Example' }, status: { state: 'agent', tabs: [7], action: '' } });
+    assert.equal(f.requests.filter((request) => request.method === 'hello').length, 1);
+    client.close();
+  } finally { await f.close(); }
+});
+
+test('session store persists only restrictive session/client data', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'brave-ai-store-'));
+  const store = new SessionStore({ directory: dir });
+  try {
+    await store.save('test client', session);
+    assert.equal(await store.load('test client'), session);
+    const stat = await fs.stat(store.fileFor('test client'));
+    assert.equal(stat.mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(await fs.readFile(store.fileFor('test client'), 'utf8')), { session, client: 'test client' });
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

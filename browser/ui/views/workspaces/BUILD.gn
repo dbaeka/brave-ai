@@ -3,10 +3,16 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this file,
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import("//brave/components/ai_chat/core/common/buildflags/buildflags.gni")
+
 source_set("workspaces") {
   sources = [
     "save_workspace_dialog.cc",
     "save_workspace_dialog.h",
+    "agent_space_card_view.cc",
+    "agent_space_card_view.h",
+    "agent_spaces_overview_dialog.cc",
+    "agent_spaces_overview_dialog.h",
     "workspace_row_view.cc",
     "workspace_row_view.h",
     "workspaces_bubble_controller.cc",
@@ -39,6 +45,20 @@ source_set("workspaces") {
     "//components/constrained_window",
     "//ui/base",
   ]
+
+  if (enable_brave_ai_chat_agent_profile) {
+    deps += [
+      "//brave/browser/ai_chat:external_agent_task_registry",
+      "//brave/components/ai_chat/core/common/buildflags",
+      "//brave/components/resources:strings_grit",
+      "//brave/ui/color:nala_color_id",
+      "//chrome/browser/ui/tabs:tab_strip",
+      "//chrome/browser/ui/thumbnails",
+      "//components/prefs",
+      "//components/tabs:public",
+      "//content/public/browser",
+    ]
+  }
 }
 
 source_set("browser_tests") {
@@ -65,4 +85,15 @@ source_set("browser_tests") {
     "//ui/views",
     "//ui/views:test_support",
   ]
+
+  if (enable_brave_ai_chat_agent_profile) {
+    deps += [
+      "//brave/browser/ai_chat:external_agent_task_registry",
+      "//brave/browser/ai_chat:ai_chat_agent_profile",
+      "//brave/components/ai_chat/core/browser",
+      "//brave/components/ai_chat/core/common/buildflags",
+      "//components/actor/core",
+      "//chrome/browser/actor",
+    ]
+  }
 }

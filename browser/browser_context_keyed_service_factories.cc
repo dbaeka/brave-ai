@@ -53,6 +53,14 @@
 #include "brave/components/ai_chat/core/common/features.h"
 #endif
 
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+#include "brave/browser/ai_chat/external_agent_bridge/bridge_service_factory.h"
+#include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
+#endif
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE) && !BUILDFLAG(IS_ANDROID)
+#include "brave/browser/ai_chat/agent_actor_ui_observer_factory.h"
+#endif
+
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
 #include "brave/browser/brave_ads/ads_service_factory.h"
 #endif  // BUILDFLAG(ENABLE_BRAVE_ADS)
@@ -147,6 +155,13 @@
 namespace brave {
 
 void EnsureBrowserContextKeyedServiceFactoriesBuilt() {
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  ai_chat::ExternalAgentTaskRegistryFactory::GetInstance();
+  ai_chat::external_agent_bridge::BridgeServiceFactory::GetInstance();
+#endif
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE) && !BUILDFLAG(IS_ANDROID)
+  ai_chat::AgentActorUiObserverFactory::GetInstance();
+#endif
   brave_adaptive_captcha::BraveAdaptiveCaptchaServiceFactory::GetInstance();
 #if BUILDFLAG(ENABLE_BRAVE_ADS)
   brave_ads::AdsServiceFactory::GetInstance();

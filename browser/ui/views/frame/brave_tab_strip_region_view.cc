@@ -16,7 +16,11 @@
 #include "brave/browser/ui/views/tabs/brave_tab_strip.h"
 #include "brave/browser/ui/views/workspaces/workspaces_bubble_controller.h"
 #include "brave/browser/workspaces/features.h"
+#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "brave/components/vector_icons/vector_icons.h"
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+#include "brave/components/ai_chat/core/common/features.h"
+#endif
 #include "build/build_config.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/layout_constants.h"
@@ -275,13 +279,17 @@ void BraveHorizontalTabStripRegionView::CreateScrollButtonsIfNeeded() {
 }
 
 void BraveHorizontalTabStripRegionView::CreateWorkspaceButtonIfNeeded() {
-  // Only show the spaces button if the feature is enabled and this is a regular
-  // browser window (not private, not PWA/popup/PIP/etc).
-  if (!base::FeatureList::IsEnabled(features::kWorkspaces)) {
+  auto* bwi = tab_strip_->GetBrowserWindowInterface();
+  bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  show_spaces |= bwi->GetProfile()->IsAIChatAgent() &&
+                 ai_chat::features::IsAIChatAgentProfileEnabled();
+#endif
+  if (!show_spaces) {
     return;
   }
 
-  auto* bwi = tab_strip_->GetBrowserWindowInterface();
+  // Do not show the button in private or non-browser windows.
   if (bwi->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL ||
       bwi->GetProfile()->IsOffTheRecord()) {
     return;

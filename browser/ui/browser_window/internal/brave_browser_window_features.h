@@ -29,6 +29,9 @@ class TabCyclingController;
 class TreeTabSessionManager;
 class WindowClosingConfirmController;
 class WorkspacesBubbleController;
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+class AgentOverlayController;
+#endif
 
 namespace brave_rewards {
 class RewardsPanelCoordinator;
@@ -108,6 +111,10 @@ class BraveBrowserWindowFeatures {
   std::unique_ptr<screenshot::ScreenshotController> screenshot_controller_;
 
   std::unique_ptr<WorkspacesBubbleController> workspaces_bubble_controller_;
+
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  std::unique_ptr<AgentOverlayController> agent_overlay_controller_;
+#endif
 
   std::unique_ptr<WindowClosingConfirmController>
       window_closing_confirm_controller_;

@@ -34,6 +34,10 @@ source_set("internal") {
     "//ui/base/unowned_user_data",
   ]
 
+  if (enable_brave_ai_chat_agent_profile && toolkit_views && !is_android) {
+    deps += [ "//brave/browser/ui/views/agent_overlay" ]
+  }
+
   if (enable_ai_chat && toolkit_views) {
     deps += [
       "//brave/browser/ai_chat",

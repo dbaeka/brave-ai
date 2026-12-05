@@ -27,6 +27,10 @@
 #include "brave/browser/ui/views/page_info/brave_shields_ui_contents_cache.h"
 #include "brave/browser/ui/views/toolbar/screenshot_preview_dialog.h"
 #include "brave/browser/ui/views/workspaces/workspaces_bubble_controller.h"
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+#include "brave/browser/ui/views/agent_overlay/agent_overlay_controller.h"
+#include "brave/components/ai_chat/core/common/features.h"
+#endif
 #include "brave/browser/ui/window_closing_confirm/window_closing_confirm_controller.h"
 #include "brave/browser/workspaces/features.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
@@ -156,6 +160,16 @@ void BraveBrowserWindowFeatures::InitPostWindowConstruction() {
     return;
   }
 
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  auto* profile = browser_->GetProfile();
+  if (profile->IsAIChatAgent() &&
+      ai_chat::features::IsAIChatAgentProfileEnabled() &&
+      browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
+    agent_overlay_controller_ = std::make_unique<AgentOverlayController>(
+        base::to_address(browser_), profile);
+  }
+#endif
+
   // The fullscreen controller only exists once the window is constructed.
   CHECK_DEREF(VerticalTabController::From(base::to_address(browser_)))
       .ListenFullscreenChanges(
@@ -220,7 +234,12 @@ void BraveBrowserWindowFeatures::InitPostWindowConstruction() {
           base::BindRepeating(&screenshot::ShowScreenshotPreviewDialog));
 #endif
 
-  if (base::FeatureList::IsEnabled(features::kWorkspaces) &&
+  bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  show_spaces |= browser_->GetProfile()->IsAIChatAgent() &&
+                 ai_chat::features::IsAIChatAgentProfileEnabled();
+#endif
+  if (show_spaces &&
       browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {
     workspaces_bubble_controller_ =
         GetUserDataFactory().CreateInstance<WorkspacesBubbleController>(

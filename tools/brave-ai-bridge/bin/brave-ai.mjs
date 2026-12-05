@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BridgeClient, BridgeError, discoverEndpoint } from '../src/client.mjs';
+import { SessionStore } from '../src/session-store.mjs';
+import { runScript } from '../src/run.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const packageInfo = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
+const clientName = process.env.BRAVE_AI_CLIENT || 'brave-ai-cli';
+
+function flags(args, allowed, required = allowed) {
+  const values = {};
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (!flag.startsWith('--') || !allowed.includes(flag.slice(2))) throw new Error(`Unknown flag: ${flag}`);
+    const name = flag.slice(2);
+    if (Object.hasOwn(values, name)) throw new Error(`Duplicate flag: ${flag}`);
+    if (i + 1 >= args.length || args[i + 1].startsWith('--')) throw new Error(`Missing value for ${flag}`);
+    values[name] = args[++i];
+  }
+  for (const name of required) if (!Object.hasOwn(values, name)) throw new Error(`Missing required flag: --${name}`);
+  return values;
+}
+
+async function createConnectedClient() {
+  const store = new SessionStore();
+  const session = await store.load(clientName);
+  const endpoint = await discoverEndpoint();
+  const client = new BridgeClient(endpoint, { client: clientName, session });
+  try {
+    const hello = await client.hello();
+    await store.save(clientName, hello.session);
+    return { client, store, hello };
+  } catch (error) { client.close(); throw error; }
+}
+
+async function main(args) {
+  const command = args.shift();
+  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|action|status|finish|session|run|skill|version>');
+  if (command === 'skill') {
+    if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
+    process.stdout.write(await fs.readFile(path.join(root, 'guide/GUIDE.md'), 'utf8'));
+    return;
+  }
+  if (command === 'version') {
+    if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
+    print({ name: packageInfo.name, version: packageInfo.version });
+    return;
+  }
+  if (command === 'run') {
+    let source;
+    if (args[0] === '-e') {
+      if (args.length !== 2) throw new Error('Usage: brave-ai run -e <script>');
+      source = args[1];
+    } else {
+      if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
+      source = await readStdin();
+    }
+    const { client } = await createConnectedClient();
+    try { print(await runScript(source, client)); } finally { client.close(); }
+    return;
+  }
+
+  let parsed;
+  let operation;
+  if (command === 'hello') {
+    if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
+  } else if (command === 'space') {
+    operation = args.shift();
+    if (operation !== 'create') throw new Error(`Unknown space command: ${operation ?? ''}`);
+    parsed = flags(args, ['name', 'origin']);
+  } else if (command === 'tab') {
+    operation = args.shift();
+    if (operation !== 'create') throw new Error(`Unknown tab command: ${operation ?? ''}`);
+    parsed = flags(args, ['task']);
+  } else if (command === 'observe' || command === 'status' || command === 'finish') {
+    parsed = flags(args, command === 'observe' ? ['task', 'tab'] : ['task']);
+  } else if (command === 'action') parsed = flags(args, ['task', 'summary']);
+  else if (command === 'session') {
+    operation = args.shift();
+    if (operation !== 'close' || args.length) throw new Error(`Unknown session command: ${operation ?? ''}`);
+  } else throw new Error(`Unknown command: ${command}`);
+
+  const { client, store, hello } = await createConnectedClient();
+  try {
+    let result;
+    if (command === 'hello') result = hello;
+    else if (command === 'space') result = await client.call('space.create', parsed, { timeout: 70_000 });
+    else if (command === 'tab') result = await client.call('space.createTab', { task_id: parsed.task });
+    else if (command === 'observe' || command === 'status' || command === 'finish') {
+      const method = { observe: 'space.observe', status: 'space.status', finish: 'space.finish' }[command];
+      result = await client.call(method, command === 'observe' ? { task_id: parsed.task, tab_id: parsed.tab } : { task_id: parsed.task });
+    } else if (command === 'action') result = await client.call('space.setAction', { task_id: parsed.task, summary: parsed.summary });
+    else {
+      result = await client.call('session.close', {});
+      await store.clear(clientName);
+    }
+    print(result);
+  } finally { client.close(); }
+}
+
+function print(value) { process.stdout.write(`${JSON.stringify(value ?? {})}\n`); }
+function readStdin() { return new Promise((resolve, reject) => { let source = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { source += chunk; }); process.stdin.on('end', () => resolve(source)); process.stdin.on('error', reject); }); }
+
+try { await main(process.argv.slice(2)); }
+catch (error) {
+  const message = error instanceof BridgeError ? error.message : error.message || String(error);
+  process.stderr.write(`${message.replace(/[\r\n]+/g, ' ')}\n`);
+  process.exitCode = 1;
+}

@@ -79,6 +79,7 @@ source_set("ui") {
     "//brave/browser/ui/views/tabs:browser_tests",
     "//brave/browser/ui/views/tabs:unit_tests",
     "//brave/browser/ui/views/workspaces:browser_tests",
+    "//brave/browser/ui/views/agent_overlay:browser_tests",
     "//brave/browser/ui/webui:unit_tests",
     "//brave/browser/ui/webui/brave_wallet/wallet_panel:browser_tests",
     "//brave/browser/ui/webui/psst",

@@ -235,6 +235,80 @@ if (enable_brave_ai_chat_agent_profile) {
     ]
   }
 
+  source_set("external_agent_bridge") {
+    sources = [
+      "external_agent_bridge/bridge_consent.cc",
+      "external_agent_bridge/bridge_consent.h",
+      "external_agent_bridge/bridge_prefs.cc",
+      "external_agent_bridge/bridge_prefs.h",
+      "external_agent_bridge/bridge_protocol.cc",
+      "external_agent_bridge/bridge_protocol.h",
+      "external_agent_bridge/bridge_server.h",
+      "external_agent_bridge/bridge_service.cc",
+      "external_agent_bridge/bridge_service.h",
+      "external_agent_bridge/bridge_service_factory.cc",
+      "external_agent_bridge/bridge_service_factory.h",
+    ]
+    if (is_posix) {
+      # Unix domain sockets; there is no Windows transport yet.
+      sources += [ "external_agent_bridge/bridge_server.cc" ]
+    }
+    public_deps = [
+      ":external_agent_task_registry",
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//components/keyed_service/core",
+      "//components/prefs",
+      "//components/tabs:public",
+    ]
+    deps = [
+      "//brave/components/ai_chat/core/common",
+      "//brave/components/ai_chat/core/common/buildflags",
+      "//brave/components/resources:strings_grit",
+      "//chrome/browser/profiles:profile",
+      "//chrome/browser/ui/browser_window",
+      "//components/actor/core:task_id",
+      "//components/constrained_window",
+      "//components/version_info",
+      "//content/public/browser",
+      "//crypto",
+      "//net",
+      "//net/traffic_annotation",
+      "//ui/base",
+      "//ui/gfx",
+      "//ui/views",
+      "//url",
+    ]
+  }
+
+  source_set("external_agent_task_registry") {
+    sources = [
+      "external_agent_task_registry.cc",
+      "external_agent_task_registry.h",
+      "external_agent_task_registry_factory.cc",
+      "external_agent_task_registry_factory.h",
+    ]
+
+    public_deps = [
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//components/actor/core:task_id",
+      "//components/keyed_service/core",
+      "//components/tabs:public",
+      "//url",
+    ]
+    deps = [
+      "//brave/browser/ai_chat",
+      "//brave/components/ai_chat/core/common",
+      "//chrome/browser/actor",
+      "//chrome/browser/ui/navigator",
+      "//chrome/common",
+      "//content/public/browser",
+      "//mojo/public/cpp/bindings",
+      "//ui/base",
+    ]
+  }
+
   source_set("ai_chat_agent_profile_impl") {
     visibility = [
       ":browser_tests",
@@ -248,7 +322,20 @@ if (enable_brave_ai_chat_agent_profile) {
       "content_agent_tool_provider.cc",
     ]
 
-    public_deps = [ ":ai_chat_agent_profile" ]
+    if (!is_android) {
+      sources += [
+        "agent_actor_ui_observer.cc",
+        "agent_actor_ui_observer.h",
+        "agent_actor_ui_observer_factory.cc",
+        "agent_actor_ui_observer_factory.h",
+      ]
+    }
+
+    public_deps = [
+      ":ai_chat_agent_profile",
+      ":external_agent_task_registry",
+      ":external_agent_bridge",
+    ]
 
     deps = [
       "//brave/browser/ai_chat",
@@ -269,8 +356,13 @@ if (enable_brave_ai_chat_agent_profile) {
       "//chrome/browser/profiles:profile_util",
       "//chrome/browser/ui:browser_tabstrip",
       "//components/actor/core:task_id",
+      "//components/keyed_service/core",
       "//components/optimization_guide/content/browser",
       "//components/policy/core/common:common_constants",
+      "//components/tabs:public",
+      "//content/public/browser",
+      "//ui/base",
+      "//url",
     ]
 
     if (enable_containers) {
@@ -280,8 +372,6 @@ if (enable_brave_ai_chat_agent_profile) {
         "//brave/components/containers/core/browser",
         "//brave/components/containers/core/mojom",
         "//brave/components/resources:strings_grit",
-        "//content/public/browser",
-        "//ui/base",
       ]
     }
 
@@ -328,7 +418,9 @@ if (enable_brave_ai_chat_agent_profile) {
 
 source_set("unit_tests") {
   testonly = true
-  sources = [ "tools/attach_workspace_tool_unittest.cc" ]
+  sources = [
+    "tools/attach_workspace_tool_unittest.cc",
+  ]
 
   deps = [
     "//base",
@@ -374,6 +466,8 @@ source_set("unit_tests") {
   }
 
   if (enable_brave_ai_chat_agent_profile) {
+    sources += [ "external_agent_bridge/bridge_protocol_unittest.cc" ]
+    deps += [ ":external_agent_bridge" ]
     sources += [
       "content_agent_tool_provider_unittest.cc",
       "tools/click_tool_unittest.cc",
@@ -586,14 +680,22 @@ source_set("browser_tests") {
 
     if (enable_brave_ai_chat_agent_profile) {
       sources += [
+        "agent_actor_ui_browsertest.cc",
         "ai_chat_agent_profile_browsertest.cc",
         "content_agent_tool_provider_browsertest.cc",
         "content_agent_tools_browsertest.cc",
       ]
+      if (is_posix) {
+        # Talks to the bridge over a real Unix socket.
+        sources += [ "external_agent_bridge/bridge_browsertest.cc" ]
+      }
 
       deps += [
+        ":ai_chat_agent_profile_impl",
+        ":external_agent_bridge",
         ":content_agent_test_support",
         "//brave/browser/ai_chat:ai_chat_agent_profile",
+        "//brave/browser/ui/views/workspaces",
         "//brave/browser/ui/webui/ai_chat",
         "//brave/components/ai_chat/core/common",
         "//brave/components/ai_chat/core/common:test_support",
@@ -604,6 +706,7 @@ source_set("browser_tests") {
         "//chrome/browser/ui:browser_window_header",
         "//components/optimization_guide/content/browser",
         "//components/policy/core/common:common_constants",
+        "//ui/views:test_support",
       ]
 
       if (enable_containers) {

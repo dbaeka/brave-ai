@@ -1,0 +1,22 @@
+diff --git a/chrome/browser/actor/ui/BUILD.gn b/chrome/browser/actor/ui/BUILD.gn
+index e2bd81a642068c199e67ebc615d958b1053317d4..f7ef7d852c987a768d5d62d964bdbbf565002353 100644
+--- a/chrome/browser/actor/ui/BUILD.gn
++++ b/chrome/browser/actor/ui/BUILD.gn
+@@ -140,6 +140,8 @@
+       "//chrome/browser/actor",
+       "//chrome/browser/profiles:profile",
+       "//chrome/browser/ui:browser_command_controller",
++      "//brave/components/ai_chat/core/common/buildflags",
++      "//brave/components/ai_chat/core/common",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/common",
+@@ -342,6 +344,8 @@
+       "//chrome/browser/actor",
+       "//chrome/browser/actor/resources:browser_resources",
+       "//chrome/browser/glic",
++      "//brave/components/ai_chat/core/common/buildflags",
++      "//brave/components/ai_chat/core/common",
+       "//chrome/browser/profiles:profile",
+       "//chrome/browser/ui/browser_window",
+       "//chrome/browser/ui/immersive:immersive_mode_controller",

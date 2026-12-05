@@ -822,6 +822,11 @@ if (enable_ai_chat_tab_management_tool) {
       [ "//brave/browser/ai_chat:ai_chat_tab_management_tool_impl" ]
 }
 
+if (enable_brave_ai_chat_agent_profile && !is_android) {
+  brave_chrome_browser_deps +=
+      [ "//brave/browser/ui/views/agent_overlay:prefs" ]
+}
+
 if (toolkit_views) {
   brave_chrome_browser_deps += [
     "//brave/browser/ui/sidebar",

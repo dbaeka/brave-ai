@@ -1,0 +1,82 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import("//brave/components/ai_chat/core/common/buildflags/buildflags.gni")
+
+source_set("prefs") {
+  sources = [
+    "agent_overlay_prefs.cc",
+    "agent_overlay_prefs.h",
+  ]
+  public = [ "agent_overlay_prefs.h" ]
+  deps = [ "//components/prefs" ]
+}
+
+source_set("agent_overlay") {
+  sources = [
+    "agent_overlay_controller.cc",
+    "agent_overlay_controller.h",
+    "agent_overlay_view.cc",
+    "agent_overlay_view.h",
+  ]
+
+  public = [ "agent_overlay_controller.h" ]
+  public_deps = [
+    "//base",
+    "//ui/views",
+  ]
+  deps = [
+    "//brave/browser/ai_chat:external_agent_task_registry",
+    "//brave/components/ai_chat/core/common",
+    "//brave/components/resources:strings_grit",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/browser_window",
+    "//chrome/browser/ui/tabs:tab_strip",
+    "//chrome/browser/ui/views/frame:browser_view",
+    ":prefs",
+    "//cc/paint",
+    "//components/prefs",
+    "//components/tabs:public",
+    "//skia",
+    "//ui/accessibility",
+    "//ui/base",
+    "//ui/base/cursor",
+    "//ui/color",
+    "//ui/compositor",
+    "//ui/events",
+    "//ui/gfx",
+    "//brave/ui/color:nala_color_id",
+    "//ui/views",
+  ]
+}
+
+source_set("browser_tests") {
+  testonly = true
+  defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
+  sources = []
+  if (enable_brave_ai_chat_agent_profile) {
+    sources += [ "agent_overlay_browsertest.cc" ]
+  }
+  deps = [
+    "//base/test:test_support",
+    "//brave/browser/ui",
+    "//chrome/browser",
+    "//chrome/test:test_support",
+    "//content/test:test_support",
+    "//testing/gtest",
+    "//ui/views",
+  ]
+  if (enable_brave_ai_chat_agent_profile) {
+    deps += [
+      ":agent_overlay",
+      "//brave/browser/ai_chat",
+      "//brave/browser/ai_chat:external_agent_task_registry",
+      "//brave/components/ai_chat/core/browser",
+      "//brave/components/ai_chat/core/common",
+      "//brave/components/resources:strings_grit",
+      "//chrome/browser/actor",
+    ]
+  }
+}

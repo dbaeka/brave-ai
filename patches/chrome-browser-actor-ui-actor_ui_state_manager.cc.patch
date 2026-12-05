@@ -1,0 +1,29 @@
+diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
+index 7415a770292665431dc442d112c5b686fe87a723..f8588a50fd32edcab3a44c1f5c7d12d9aeb457ac 100644
+--- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
++++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
+@@ -8,6 +8,10 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/types/pass_key.h"
++#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++#include "brave/components/ai_chat/core/common/features.h"
++#endif
+ #include "chrome/browser/actor/actor_keyed_service.h"
+ #include "chrome/browser/actor/actor_surface_handle.h"
+ #include "chrome/browser/actor/execution_engine.h"
+@@ -598,6 +602,13 @@
+   if (!base::FeatureList::IsEnabled(features::kGlicActorUiMagicCursorChip)) {
+     return;
+   }
++#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
++  Profile* profile = actor_service_->GetProfile();
++  if (profile->IsAIChatAgent() &&
++      ai_chat::features::IsAIChatAgentProfileEnabled()) {
++    return;
++  }
++#endif
+   std::visit(
+       absl::Overload{
+           [](const StartTask&) {},

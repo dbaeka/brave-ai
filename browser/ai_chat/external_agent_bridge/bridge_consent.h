@@ -1,0 +1,53 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#ifndef BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_BRIDGE_BRIDGE_CONSENT_H_
+#define BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_BRIDGE_BRIDGE_CONSENT_H_
+
+#include <memory>
+#include <string>
+
+#include "base/functional/callback.h"
+
+class Profile;
+
+namespace ai_chat::external_agent_bridge {
+
+// Asks the user whether an external client may control a task on an origin.
+// The only way a task is ever created: there is no auto-approval.
+class BridgeConsentPrompter {
+ public:
+  using Callback = base::OnceCallback<void(bool allow)>;
+
+  virtual ~BridgeConsentPrompter() = default;
+
+  // Shows the prompt. `callback` runs at most once: true only when the user
+  // clicks Allow; closing, Escape or dismissal answer false. Returns a closure
+  // that dismisses the prompt (answering false); safe to run after the prompt
+  // was answered.
+  virtual base::OnceClosure Prompt(Profile* profile,
+                                   std::string client_name,
+                                   std::string origin,
+                                   std::string task_name,
+                                   Callback callback) = 0;
+};
+
+// The real prompt: a browser-modal dialog on the user's window, with Deny as
+// the default button.
+std::unique_ptr<BridgeConsentPrompter> CreateBridgeConsentPrompter();
+
+// For tests only: replaces the prompter for the lifetime of the object.
+class ScopedConsentPrompterForTesting {
+ public:
+  explicit ScopedConsentPrompterForTesting(BridgeConsentPrompter* prompter);
+  ~ScopedConsentPrompterForTesting();
+};
+
+// Null unless a test installed one.
+BridgeConsentPrompter* GetConsentPrompterOverrideForTesting();
+
+}  // namespace ai_chat::external_agent_bridge
+
+#endif  // BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_BRIDGE_BRIDGE_CONSENT_H_
