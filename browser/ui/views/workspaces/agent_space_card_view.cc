@@ -168,8 +168,8 @@ AgentSpaceCardView::AgentSpaceCardView(
   const bool stopped = state_ == SpaceState::kUserOwned;
   const SkColor accent = AccentColor(profile, user_action);
 
-  SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 8));
+  // Children, in order: the thumbnail frame, the status row and an optional
+  // action line; Layout() stacks them.
 
   // Thumbnail, outlined in the accent colour while the space is live.
   auto frame = std::make_unique<ThumbnailFrame>();
@@ -285,23 +285,46 @@ AgentSpaceCardView::AgentSpaceCardView(
 
 AgentSpaceCardView::~AgentSpaceCardView() = default;
 
+namespace {
+constexpr int kRowGap = 8;
+constexpr int kActionGap = 2;
+}  // namespace
+
 int AgentSpaceCardView::CalculateHeightForWidth(int width) const {
-  // The first child is the thumbnail frame, always 16:9; the rest keep their
-  // natural height. Children are separated by the layout's spacing (8).
-  constexpr int kSpacing = 8;
-  int height = 0;
-  bool first = true;
-  for (const views::View* child : children()) {
+  // The thumbnail frame is always 16:9; the status row and the action line
+  // keep their natural height.
+  int height = width * 9 / 16;
+  for (size_t i = 1; i < children().size(); ++i) {
+    const views::View* child = children()[i];
+    if (child->GetVisible()) {
+      height += (i == 1 ? kRowGap : kActionGap) +
+                child->GetPreferredSize(views::SizeBounds(width, {})).height();
+    }
+  }
+  return height;
+}
+
+gfx::Size AgentSpaceCardView::CalculatePreferredSize(
+    const views::SizeBounds& available_size) const {
+  const int width = available_size.width().value_or(320);
+  return gfx::Size(width, CalculateHeightForWidth(width));
+}
+
+void AgentSpaceCardView::Layout(PassKey) {
+  const int card_width = width();
+  int y = card_width * 9 / 16;
+  children()[0]->SetBounds(0, 0, card_width, y);
+  for (size_t i = 1; i < children().size(); ++i) {
+    views::View* child = children()[i];
     if (!child->GetVisible()) {
       continue;
     }
-    if (!first) {
-      height += kSpacing;
-    }
-    height += first ? width * 9 / 16 : child->GetPreferredSize().height();
-    first = false;
+    y += (i == 1 ? kRowGap : kActionGap);
+    const int child_height =
+        child->GetPreferredSize(views::SizeBounds(card_width, {})).height();
+    child->SetBounds(0, y, card_width, child_height);
+    y += child_height;
   }
-  return height;
 }
 
 bool AgentSpaceCardView::OnMousePressed(const ui::MouseEvent& event) {

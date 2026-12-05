@@ -52,6 +52,11 @@ class AgentSpaceCardView : public views::View {
   // the status row and optional action line.
   int CalculateHeightForWidth(int width) const;
 
+  // views::View:
+  gfx::Size CalculatePreferredSize(
+      const views::SizeBounds& available_size) const override;
+  void Layout(PassKey) override;
+
  private:
   void OnControl();
   void OnStop();

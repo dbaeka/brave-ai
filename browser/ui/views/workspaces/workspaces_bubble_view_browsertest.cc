@@ -433,6 +433,47 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   }));
   bubble_widget->CloseNow();
 }
+
+// A card with an action line must not push its neighbours' status rows out of
+// line, and the line itself must fit inside the card.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       CardsInARowKeepTheirStatusRowsAligned) {
+  const auto owner = base::UnguessableToken::Create();
+  const actor::TaskId with_action = registry_->CreateTask(
+      owner, url::Origin::Create(GURL("https://example.com")), u"Has action");
+  ASSERT_FALSE(with_action.is_null());
+  ASSERT_TRUE(registry_->SetActionSummary(owner, with_action, u"Click Save"));
+  ASSERT_FALSE(AddSpace(u"No action").is_null());
+
+  auto* browser_view = BrowserView::GetBrowserViewForBrowser(agent_browser_);
+  ASSERT_TRUE(browser_view);
+  auto* widget = workspaces::AgentSpacesOverviewDialog::Show(
+      profile_, browser_view->GetNativeWindow());
+  ASSERT_TRUE(widget);
+  widget->LayoutRootViewIfNecessary();
+
+  std::vector<workspaces::AgentSpaceCardView*> cards;
+  auto collect = [&](auto&& self, views::View* view) -> void {
+    if (auto* card = views::AsViewClass<workspaces::AgentSpaceCardView>(view)) {
+      cards.push_back(card);
+      return;
+    }
+    for (views::View* child : view->children()) {
+      self(self, child);
+    }
+  };
+  collect(collect, widget->widget_delegate()->GetContentsView());
+  ASSERT_EQ(cards.size(), 2u);
+  // Child 1 is the status row in every card.
+  EXPECT_EQ(cards[0]->children()[1]->y(), cards[1]->children()[1]->y());
+  for (auto* card : cards) {
+    for (views::View* child : card->children()) {
+      EXPECT_LE(child->bounds().bottom(), card->height());
+      EXPECT_GT(child->height(), 0);
+    }
+  }
+  widget->CloseNow();
+}
 #endif
 
 IN_PROC_BROWSER_TEST_F(WorkspacesBubbleBrowserTest, OneRowPerWorkspace) {
