@@ -307,9 +307,14 @@ if (enable_brave_ai_chat_agent_profile) {
       "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/common",
       "//components/optimization_guide/proto:optimization_guide_proto",
+      "//components/prefs",
+      "//components/viz/common",
       "//content/public/browser",
       "//mojo/public/cpp/bindings",
+      "//skia",
       "//ui/base",
+      "//ui/gfx",
+      "//ui/gfx/codec",
     ]
   }
 

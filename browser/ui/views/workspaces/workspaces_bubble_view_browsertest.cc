@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -27,10 +29,12 @@
 #include "content/public/test/browser_test_utils.h"
 #include "ui/snapshot/snapshot.h"
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+#include "base/values.h"
 #include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_prefs.h"
 #include "brave/browser/ai_chat/external_agent_task_registry.h"
 #include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
+#include "brave/browser/ui/views/agent_overlay/agent_overlay_prefs.h"
 #include "brave/browser/ui/views/workspaces/agent_access_menu.h"
 #include "brave/browser/ui/views/workspaces/agent_space_card_view.h"
 #include "brave/browser/ui/views/workspaces/agent_space_context_menu.h"
@@ -47,6 +51,8 @@
 #include "chrome/browser/actor/actor_task.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/navigator/browser_navigator.h"
+#include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/side_panel/side_panel_ui.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_features.h"
@@ -55,6 +61,7 @@
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
+#include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "ui/views/window/dialog_delegate.h"
 #endif
 #include "base/strings/utf_string_conversions.h"
@@ -77,6 +84,7 @@
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/views/controls/button/label_button.h"
+#include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/test/button_test_api.h"
 #include "ui/views/view_utils.h"
@@ -591,19 +599,22 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   ASSERT_EQ(pane->CardCountForTesting(), 2u);
   auto* card = pane->GetCardForTesting(1);
   auto menu = card->CreateContextMenuForTesting();
-  // Open, Open in new window, a separator, Rename, Close, a separator, and the
-  // "ask every time" check.
-  ASSERT_EQ(menu->model()->GetItemCount(), 7u);
+  // Open, Open in new window, a separator, Pin, Rename, Close, a separator, and
+  // the "ask every time" check.
+  ASSERT_EQ(menu->model()->GetItemCount(), 8u);
   EXPECT_EQ(menu->model()->GetLabelAt(0),
             l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_OPEN));
   EXPECT_EQ(menu->model()->GetLabelAt(1),
             l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_OPEN_NEW_WINDOW));
   EXPECT_TRUE(menu->model()->IsEnabledAt(0));
   EXPECT_EQ(menu->model()->GetLabelAt(3),
-            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_RENAME));
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_PIN));
+  EXPECT_FALSE(menu->model()->IsItemCheckedAt(3));
   EXPECT_EQ(menu->model()->GetLabelAt(4),
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_RENAME));
+  EXPECT_EQ(menu->model()->GetLabelAt(5),
             l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
-  EXPECT_FALSE(menu->model()->IsItemCheckedAt(6));
+  EXPECT_FALSE(menu->model()->IsItemCheckedAt(7));
 
   const int task_id = card->task_id();
   tabs::TabHandle expected;
@@ -754,16 +765,24 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
                        AccessMenuRevokesProgramsAndStopsAsking) {
   {
     workspaces::AgentAccessMenu empty;
-    ASSERT_EQ(empty.model()->GetItemCount(), 1u);
+    // "No program has access" comes first and is disabled; the settings and
+    // the bulk actions follow.
     EXPECT_FALSE(empty.model()->IsEnabledAt(0));
+    EXPECT_FALSE(empty.model()->GetIndexOfCommandId(
+        workspaces::AgentAccessMenu::kRevokeBase));
+    EXPECT_FALSE(empty.model()->GetIndexOfCommandId(
+        workspaces::AgentAccessMenu::kStopAskingBase));
   }
   PrefService* prefs = profile_->GetPrefs();
   ai_chat::external_agent_bridge::prefs::AllowClient(prefs, "claude-code");
   ai_chat::external_agent_bridge::prefs::SetAlwaysAsk(
       prefs, "https://bank.example", true);
   workspaces::AgentAccessMenu menu;
-  // One program, a separator, one site.
-  ASSERT_EQ(menu.model()->GetItemCount(), 3u);
+  // One program and one site, each an action that takes the access away.
+  EXPECT_TRUE(menu.model()->GetIndexOfCommandId(
+      workspaces::AgentAccessMenu::kRevokeBase));
+  EXPECT_TRUE(menu.model()->GetIndexOfCommandId(
+      workspaces::AgentAccessMenu::kStopAskingBase));
   menu.ExecuteCommand(workspaces::AgentAccessMenu::kRevokeBase, 0);
   EXPECT_FALSE(ai_chat::external_agent_bridge::prefs::IsClientAllowed(
       prefs, "claude-code"));
@@ -898,6 +917,252 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
     names.insert(entry.space.name);
   }
   EXPECT_EQ(names, (std::set<std::u16string>{u"Space 1", u"Space 2"}));
+}
+
+// Every button of the Spaces menu gets the width its label needs: with three
+// side by side the last was cut to "Ov…".
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       MenuButtonsAreNotTruncated) {
+  ASSERT_FALSE(AddSpace(u"Task").is_null());
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  ASSERT_TRUE(
+      workspaces::AgentSpacesModel::Activate(model.GetEntries()[0], browser()));
+  BrowserWindowInterface* space_window =
+      tabs_.back().Get()->GetBrowserWindowInterface();
+
+  views::NamedWidgetShownWaiter waiter(views::test::AnyWidgetTestPasskey{},
+                                       WorkspacesBubbleView::kWidgetName);
+  ClickButton(GetHorizontalTabStripRegion(space_window)
+                  ->workspaces_button_for_testing());
+  views::Widget* menu = waiter.WaitIfNeededAndGet();
+  ASSERT_TRUE(menu);
+  menu->LayoutRootViewIfNecessary();
+  views::View* contents = menu->widget_delegate()->GetContentsView();
+
+  // Ours only: the workspaces section above has buttons of its own.
+  const std::set<std::u16string> ours = {
+      l10n_util::GetStringUTF16(IDS_AGENT_BACK_TO_WINDOW),
+      l10n_util::GetStringUTF16(IDS_AGENT_NEW_SPACE_BUTTON),
+      l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_BUTTON),
+      l10n_util::GetStringUTF16(IDS_AGENT_SPACE_TAKE_OVER_BUTTON),
+      l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STOP_BUTTON)};
+  int checked = 0;
+  std::function<void(views::View*)> visit = [&](views::View* view) {
+    if (auto* button = views::AsViewClass<views::MdTextButton>(view)) {
+      if (button->GetVisible() &&
+          ours.contains(std::u16string(button->GetText()))) {
+        ++checked;
+        const gfx::Rect in_menu = views::View::ConvertRectToTarget(
+            button->parent(), contents, button->bounds());
+        EXPECT_TRUE(contents->GetLocalBounds().Contains(in_menu))
+            << button->GetText();
+        EXPECT_GE(button->width(), button->GetPreferredSize().width())
+            << button->GetText();
+      }
+    }
+    for (views::View* child : view->children()) {
+      visit(child);
+    }
+  };
+  visit(contents);
+  // Back to my window, New space, Overview, Take over, Stop.
+  EXPECT_GE(checked, 5);
+  menu->CloseNow();
+}
+
+// How a space ended is said in its status: finished, program gone, stopped by
+// the user, or simply the user's own.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       StatusSaysHowTheAgentsPartEnded) {
+  const auto finished_owner_task = AddSpace(u"Finished one");
+  ASSERT_TRUE(registry_->FinishTask(last_owner_, finished_owner_task));
+  const auto gone_task = AddSpace(u"Gone one");
+  registry_->Disconnect(last_owner_);
+  const auto stopped_task = AddSpace(u"Stopped one");
+  ASSERT_TRUE(registry_->StopForUser(stopped_task));
+  ASSERT_FALSE(registry_->CreateUserSpace(u"Mine").is_null());
+  ASSERT_FALSE(finished_owner_task.is_null() || gone_task.is_null());
+
+  std::map<std::u16string, std::u16string> status;
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  for (const auto& entry : model.GetEntries()) {
+    status[entry.space.name] = entry.StatusText();
+  }
+  EXPECT_EQ(status[u"Finished one"],
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_FINISHED));
+  EXPECT_EQ(status[u"Gone one"],
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_DISCONNECTED));
+  EXPECT_EQ(status[u"Stopped one"],
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_STOPPED));
+  EXPECT_EQ(status[u"Mine"],
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_YOURS));
+}
+
+// A space the user made keeps every tab that is in its window, even after the
+// tab it started with is closed.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       UserSpaceKeepsItsTabsWhenTheFirstIsClosed) {
+  const actor::TaskId task = registry_->CreateUserSpace(u"Mine");
+  ASSERT_FALSE(task.is_null());
+  BrowserWindowInterface* window = registry_->GetSpaceWindow(task);
+  ASSERT_TRUE(window);
+  NavigateParams more(window, GURL("about:blank"),
+                      ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  more.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+  more.window_action = NavigateParams::WindowAction::kNoAction;
+  ::Navigate(&more);
+  ASSERT_EQ(window->GetTabStripModel()->count(), 2);
+  window->GetTabStripModel()->CloseWebContentsAt(0, TabCloseTypes::CLOSE_NONE);
+  ASSERT_EQ(window->GetTabStripModel()->count(), 1);
+
+  const auto spaces = registry_->GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].name, u"Mine");
+  EXPECT_EQ(spaces[0].tabs.size(), 1u);
+  EXPECT_EQ(registry_->GetSpaceWindow(task), window);
+}
+
+// A pinned space is kept by "close all"; an unpinned one is not, and one an
+// agent is driving is left alone when only finished spaces are closed.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       CloseUnpinnedSparesPinnedAndRunningSpaces) {
+  const actor::TaskId pinned = registry_->CreateUserSpace(u"Pinned");
+  const actor::TaskId plain = registry_->CreateUserSpace(u"Plain");
+  const actor::TaskId running = AddSpace(u"Running");
+  ASSERT_FALSE(pinned.is_null() || plain.is_null() || running.is_null());
+  ASSERT_TRUE(registry_->SetPinned(pinned, true));
+
+  EXPECT_EQ(workspaces::AgentSpacesModel::CountUnpinned(/*only_stopped=*/true),
+            1u);
+  EXPECT_EQ(workspaces::AgentSpacesModel::CountUnpinned(/*only_stopped=*/false),
+            2u);
+  EXPECT_EQ(workspaces::AgentSpacesModel::CountUnpinnedAgentDriven(), 1u);
+
+  workspaces::AgentSpacesModel::CloseUnpinned(/*only_stopped=*/true);
+  std::set<std::u16string> names;
+  for (const auto& space : registry_->GetSpaces()) {
+    names.insert(space.name);
+  }
+  EXPECT_EQ(names, (std::set<std::u16string>{u"Pinned", u"Running"}));
+
+  workspaces::AgentSpacesModel::CloseUnpinned(/*only_stopped=*/false);
+  names.clear();
+  for (const auto& space : registry_->GetSpaces()) {
+    names.insert(space.name);
+  }
+  EXPECT_EQ(names, (std::set<std::u16string>{u"Pinned"}));
+
+  // Closing a pinned space on purpose unpins it.
+  ASSERT_TRUE(registry_->CloseSpace(pinned));
+  EXPECT_TRUE(
+      profile_->GetPrefs()
+          ->GetList(ai_chat::ExternalAgentTaskRegistry::kPinnedSpacesPref)
+          .empty());
+}
+
+// What is pinned is saved with its name and pages, and comes back as the
+// user's own space in a window that stays hidden.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       PinnedSpacesAreSavedAndRestored) {
+  const actor::TaskId task = registry_->CreateUserSpace(u"Saved");
+  ASSERT_FALSE(task.is_null());
+  ASSERT_TRUE(registry_->SetPinned(task, true));
+  const base::ListValue& saved = profile_->GetPrefs()->GetList(
+      ai_chat::ExternalAgentTaskRegistry::kPinnedSpacesPref);
+  ASSERT_EQ(saved.size(), 1u);
+  EXPECT_EQ(*saved[0].GetDict().FindString("name"), "Saved");
+  ASSERT_TRUE(registry_->SetPinned(task, false));
+  EXPECT_TRUE(
+      profile_->GetPrefs()
+          ->GetList(ai_chat::ExternalAgentTaskRegistry::kPinnedSpacesPref)
+          .empty());
+
+  // As an earlier run left it.
+  base::ListValue pages;
+  pages.Append("https://example.com/");
+  profile_->GetPrefs()->SetList(
+      ai_chat::ExternalAgentTaskRegistry::kPinnedSpacesPref,
+      base::ListValue().Append(base::DictValue()
+                                   .Set("name", "Back again")
+                                   .Set("pages", std::move(pages))));
+  registry_->RestorePinnedSpaces();
+  const ai_chat::ExternalAgentTaskRegistry::Space* restored = nullptr;
+  const auto spaces = registry_->GetSpaces();
+  for (const auto& space : spaces) {
+    if (space.name == u"Back again") {
+      restored = &space;
+    }
+  }
+  ASSERT_TRUE(restored);
+  EXPECT_TRUE(restored->pinned);
+  EXPECT_EQ(restored->state,
+            ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  BrowserWindowInterface* window = registry_->GetSpaceWindow(restored->id);
+  ASSERT_TRUE(window);
+  EXPECT_FALSE(window->GetWindow()->IsVisible());
+  // Restoring twice does not duplicate it.
+  registry_->RestorePinnedSpaces();
+  EXPECT_EQ(registry_->GetSpaces().size(), spaces.size());
+}
+
+// The "+" is the last cell of the overview and makes a space of the user's own.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest, PlusCardMakesANewSpace) {
+  ASSERT_FALSE(AddSpace(u"Task").is_null());
+  agent_browser_->GetWindow()->Show();
+  auto* pane = workspaces::AgentSpacesPane::Show(agent_browser_);
+  ASSERT_TRUE(pane);
+  base::RunLoop().RunUntilIdle();
+  pane->DeprecatedLayoutImmediately();
+  views::View* plus = pane->GetNewSpaceCardForTesting();
+  ASSERT_TRUE(plus);
+  EXPECT_TRUE(plus->GetVisible());
+  EXPECT_FALSE(plus->bounds().IsEmpty());
+  // After the last card, not before it.
+  EXPECT_GE(plus->y(), pane->GetCardForTesting(0)->y());
+  EXPECT_TRUE(plus->x() > pane->GetCardForTesting(0)->x() ||
+              plus->y() > pane->GetCardForTesting(0)->y());
+
+  ClickButton(views::AsViewClass<views::Button>(plus));
+  base::RunLoop().RunUntilIdle();
+  bool made = false;
+  for (const auto& space : registry_->GetSpaces()) {
+    made |= space.name == u"Space 1";
+  }
+  EXPECT_TRUE(made);
+}
+
+// The access menu changes AI browsing's settings: whether programs may use it,
+// the glow, the dots and the glow colour (never blue).
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       AccessMenuChangesTheSettings) {
+  workspaces::AgentAccessMenu menu;
+  ASSERT_GE(workspaces::AgentSpacesModel::OverlayPresetCount(), 2u);
+  // Not toggled here: turning the bridge on would open a real socket and
+  // overwrite the running browser's discovery file. The tick follows the pref.
+  EXPECT_EQ(
+      menu.IsCommandIdChecked(workspaces::AgentAccessMenu::kAllowPrograms),
+      workspaces::AgentSpacesModel::BridgeEnabled());
+
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kGlow, 0);
+  EXPECT_FALSE(profile_->GetPrefs()->GetBoolean(
+      ai_chat::agent_overlay_prefs::kGlowEnabled));
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kDots, 0);
+  EXPECT_FALSE(profile_->GetPrefs()->GetBoolean(
+      ai_chat::agent_overlay_prefs::kDotsEnabled));
+
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kColourBase + 1, 0);
+  EXPECT_EQ(workspaces::AgentSpacesModel::OverlayPreset(), 1u);
+  EXPECT_TRUE(
+      menu.IsCommandIdChecked(workspaces::AgentAccessMenu::kColourBase + 1));
+  EXPECT_FALSE(
+      menu.IsCommandIdChecked(workspaces::AgentAccessMenu::kColourBase));
+  const int green = ai_chat::agent_overlay_prefs::GetColors(
+                        profile_->GetPrefs(), /*user_action=*/false)
+                        .front();
+  EXPECT_GT((green >> 8) & 0xFF, (green >> 16) & 0xFF) << "A green.";
+  EXPECT_GT((green >> 8) & 0xFF, green & 0xFF) << "Not a blue.";
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kColourBase, 0);
+  EXPECT_EQ(workspaces::AgentSpacesModel::OverlayPreset(), 0u);
 }
 
 // The close button appears when the pointer is on the card and must stay while

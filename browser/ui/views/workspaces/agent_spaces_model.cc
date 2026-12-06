@@ -13,9 +13,11 @@
 #include <utility>
 
 #include "base/functional/callback_helpers.h"
+#include "base/no_destructor.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/values.h"
 #include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_prefs.h"
 #include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
@@ -24,6 +26,9 @@
 #include "brave/ui/color/nala/nala_color_id.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_attributes_entry.h"
+#include "chrome/browser/profiles/profile_attributes_storage.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
@@ -46,6 +51,7 @@ std::u16string AgentSpacesModel::Entry::ProfileLabel() const {
 
 std::u16string AgentSpacesModel::Entry::StatusText() const {
   using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
+  using EndReason = ai_chat::ExternalAgentTaskRegistry::EndReason;
   switch (space.state) {
     case SpaceState::kAgentControl:
       return space.action_summary.empty()
@@ -57,11 +63,18 @@ std::u16string AgentSpacesModel::Entry::StatusText() const {
                  : l10n_util::GetStringFUTF16(IDS_AGENT_SPACE_STATUS_ATTENTION,
                                               space.attention);
     case SpaceState::kUserOwned:
-      // A space the user made has no site and no program: it was never
-      // stopped, it is simply theirs.
-      return l10n_util::GetStringUTF16(space.origin.opaque()
-                                           ? IDS_AGENT_SPACE_STATUS_YOURS
-                                           : IDS_AGENT_SPACE_STATUS_STOPPED);
+      // Say how the agent's part ended; a space the user made has no program
+      // and was never driven, it is simply theirs.
+      switch (space.end_reason) {
+        case EndReason::kFinished:
+          return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_FINISHED);
+        case EndReason::kDisconnected:
+          return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_DISCONNECTED);
+        case EndReason::kStopped:
+          return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_STOPPED);
+        case EndReason::kNone:
+          return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_YOURS);
+      }
   }
   NOTREACHED();
 }
@@ -222,7 +235,126 @@ PrefService* HostPrefs() {
   return nullptr;
 }
 
+// Applies `change` to the preferences of every loaded AI browsing profile.
+template <typename Change>
+void ForEachAgentPrefs(Change change) {
+  ProfileManager* manager = g_browser_process->profile_manager();
+  if (!manager) {
+    return;
+  }
+  for (Profile* profile : manager->GetLoadedProfiles()) {
+    if (!profile->IsOffTheRecord() && profile->IsAIChatAgent()) {
+      change(profile->GetPrefs());
+    }
+  }
+}
+
+struct PresetDef {
+  int name_id;
+  // Empty: the defaults.
+  std::vector<const char*> colours;
+};
+
+const std::vector<PresetDef>& OverlayPresets() {
+  static const base::NoDestructor<std::vector<PresetDef>> presets(
+      std::vector<PresetDef>{
+          {IDS_AGENT_ACCESS_COLOUR_SUNSET, {}},
+          {IDS_AGENT_ACCESS_COLOUR_FOREST, {"#2FBF71", "#7BD88F", "#B8E986"}},
+          {IDS_AGENT_ACCESS_COLOUR_VIOLET, {"#8B5CF6", "#C084FC", "#F0ABFC"}}});
+  return *presets;
+}
+
 }  // namespace
+
+// static
+bool AgentSpacesModel::BridgeEnabled() {
+  PrefService* prefs = HostPrefs();
+  return prefs &&
+         prefs->GetBoolean(ai_chat::external_agent_bridge::prefs::kEnabled);
+}
+
+// static
+void AgentSpacesModel::SetBridgeEnabled(bool enabled) {
+  if (PrefService* prefs = HostPrefs()) {
+    prefs->SetBoolean(ai_chat::external_agent_bridge::prefs::kEnabled, enabled);
+  }
+}
+
+// static
+bool AgentSpacesModel::OverlayGlowEnabled() {
+  PrefService* prefs = HostPrefs();
+  return !prefs ||
+         prefs->GetBoolean(ai_chat::agent_overlay_prefs::kGlowEnabled);
+}
+
+// static
+void AgentSpacesModel::SetOverlayGlowEnabled(bool enabled) {
+  ForEachAgentPrefs([&](PrefService* prefs) {
+    prefs->SetBoolean(ai_chat::agent_overlay_prefs::kGlowEnabled, enabled);
+  });
+}
+
+// static
+bool AgentSpacesModel::OverlayDotsEnabled() {
+  PrefService* prefs = HostPrefs();
+  return !prefs ||
+         prefs->GetBoolean(ai_chat::agent_overlay_prefs::kDotsEnabled);
+}
+
+// static
+void AgentSpacesModel::SetOverlayDotsEnabled(bool enabled) {
+  ForEachAgentPrefs([&](PrefService* prefs) {
+    prefs->SetBoolean(ai_chat::agent_overlay_prefs::kDotsEnabled, enabled);
+  });
+}
+
+// static
+size_t AgentSpacesModel::OverlayPresetCount() {
+  return OverlayPresets().size();
+}
+
+// static
+std::u16string AgentSpacesModel::OverlayPresetName(size_t preset) {
+  return l10n_util::GetStringUTF16(OverlayPresets().at(preset).name_id);
+}
+
+// static
+size_t AgentSpacesModel::OverlayPreset() {
+  PrefService* prefs = HostPrefs();
+  if (!prefs) {
+    return 0;
+  }
+  const int rgb =
+      ai_chat::agent_overlay_prefs::GetColors(prefs, /*user_action=*/false)
+          .front();
+  const auto& presets = OverlayPresets();
+  for (size_t i = 1; i < presets.size(); ++i) {
+    int preset_rgb = 0;
+    base::HexStringToInt(std::string(presets[i].colours.front()).substr(1),
+                         &preset_rgb);
+    if (preset_rgb == rgb) {
+      return i;
+    }
+  }
+  return 0;
+}
+
+// static
+void AgentSpacesModel::SetOverlayPreset(size_t preset) {
+  const PresetDef& chosen = OverlayPresets().at(preset);
+  ForEachAgentPrefs([&](PrefService* prefs) {
+    if (chosen.colours.empty()) {
+      prefs->ClearPref(ai_chat::agent_overlay_prefs::kAgentColors);
+      return;
+    }
+    base::ListValue colours;
+    for (const char* colour : chosen.colours) {
+      colours.Append(colour);
+    }
+    prefs->SetList(ai_chat::agent_overlay_prefs::kAgentColors,
+                   std::move(colours));
+  });
+}
 
 // static
 std::vector<std::string> AgentSpacesModel::AllowedClients() {
@@ -290,6 +422,67 @@ bool AgentSpacesModel::Close(const Entry& entry) {
 bool AgentSpacesModel::Rename(const Entry& entry, std::u16string name) {
   auto* registry = RegistryFor(entry);
   return registry && registry->RenameSpace(entry.space.id, std::move(name));
+}
+
+// static
+bool AgentSpacesModel::SetPinned(const Entry& entry, bool pinned) {
+  auto* registry = RegistryFor(entry);
+  return registry && registry->SetPinned(entry.space.id, pinned);
+}
+
+// static
+void AgentSpacesModel::CloseUnpinned(bool only_stopped) {
+  AgentSpacesModel model{base::DoNothing()};
+  std::set<ai_chat::ExternalAgentTaskRegistry*> registries;
+  for (const Entry& entry : model.GetEntries()) {
+    if (auto* registry = RegistryFor(entry)) {
+      registries.insert(registry);
+    }
+  }
+  for (auto* registry : registries) {
+    registry->CloseUnpinned(only_stopped);
+  }
+}
+
+// static
+size_t AgentSpacesModel::CountUnpinned(bool only_stopped) {
+  using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
+  AgentSpacesModel model{base::DoNothing()};
+  size_t count = 0;
+  for (const Entry& entry : model.GetEntries()) {
+    const bool driven = entry.space.state != SpaceState::kUserOwned;
+    count += !entry.space.pinned && !(only_stopped && driven);
+  }
+  return count;
+}
+
+// static
+size_t AgentSpacesModel::CountUnpinnedAgentDriven() {
+  using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
+  AgentSpacesModel model{base::DoNothing()};
+  size_t count = 0;
+  for (const Entry& entry : model.GetEntries()) {
+    count += !entry.space.pinned && entry.space.state != SpaceState::kUserOwned;
+  }
+  return count;
+}
+
+// static
+std::vector<std::string> AgentSpacesModel::ProfileSlugs() {
+  std::vector<std::string> slugs = {std::string()};
+  if (ProfileManager* manager = g_browser_process->profile_manager()) {
+    for (ProfileAttributesEntry* entry :
+         manager->GetProfileAttributesStorage().GetAllProfilesAttributes()) {
+      if (std::optional<std::string> slug =
+              brave::GetAIChatAgentProfileSlug(entry->GetPath());
+          slug && !slug->empty()) {
+        slugs.push_back(*slug);
+      }
+    }
+  }
+  std::sort(slugs.begin() + 1, slugs.end());
+  slugs.erase(std::unique(slugs.begin(), slugs.end()), slugs.end());
+  return slugs;
 }
 
 namespace {
@@ -373,7 +566,8 @@ bool AgentSpacesModel::GoBack(BrowserWindowInterface* current) {
 
 // static
 void AgentSpacesModel::CreateUserSpace(BrowserWindowInterface* from,
-                                       base::OnceCallback<void(bool)> done) {
+                                       base::OnceCallback<void(bool)> done,
+                                       const std::string& slug) {
   auto create = [](base::WeakPtr<BrowserWindowInterface> from,
                    base::OnceCallback<void(bool)> done, Profile* profile) {
     auto* registry =
@@ -413,11 +607,10 @@ void AgentSpacesModel::CreateUserSpace(BrowserWindowInterface* from,
     }
   };
   ai_chat::GetOrCreateAIChatAgentProfile(
-      std::string(),
-      base::BindOnce(
-          create,
-          from ? from->GetWeakPtr() : base::WeakPtr<BrowserWindowInterface>(),
-          std::move(done)));
+      slug, base::BindOnce(create,
+                           from ? from->GetWeakPtr()
+                                : base::WeakPtr<BrowserWindowInterface>(),
+                           std::move(done)));
 }
 
 // static

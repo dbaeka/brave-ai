@@ -18,6 +18,7 @@
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
 #include "brave/browser/ui/views/workspaces/agent_access_menu.h"
+#include "brave/browser/ui/views/workspaces/agent_new_space_menu.h"
 #include "brave/browser/ui/views/workspaces/agent_space_card_view.h"
 #include "brave/components/vector_icons/vector_icons.h"
 #include "brave/ui/color/nala/nala_color_id.h"
@@ -35,6 +36,7 @@
 #include "ui/gfx/geometry/insets.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
+#include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/md_text_button.h"
@@ -43,6 +45,7 @@
 #include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
+#include "ui/views/layout/flex_layout.h"
 #include "ui/views/layout/flex_layout_view.h"
 #include "ui/views/view_class_properties.h"
 
@@ -86,7 +89,58 @@ views::Label* AddChip(views::View* parent,
   return chip;
 }
 
+constexpr int kPlusCardRadius = 14;
+constexpr int kPlusIconSize = 28;
+
 }  // namespace
+
+// The last cell of the grid: the "+" of Ego's overview, which makes a space of
+// the user's own.
+class NewSpaceCard : public views::Button {
+  METADATA_HEADER(NewSpaceCard, views::Button)
+
+ public:
+  explicit NewSpaceCard(PressedCallback callback)
+      : views::Button(std::move(callback)) {
+    auto* layout = SetLayoutManager(std::make_unique<views::FlexLayout>());
+    layout->SetOrientation(views::LayoutOrientation::kVertical)
+        .SetMainAxisAlignment(views::LayoutAlignment::kCenter)
+        .SetCrossAxisAlignment(views::LayoutAlignment::kCenter);
+    auto* icon = AddChildView(std::make_unique<views::ImageView>());
+    icon->SetImage(ui::ImageModel::FromVectorIcon(
+        kLeoPlusAddIcon, nala::kColorIconDefault, kPlusIconSize));
+    icon->SetCanProcessEventsWithinSubtree(false);
+    auto* label = AddChildView(std::make_unique<views::Label>(
+        l10n_util::GetStringUTF16(IDS_AGENT_NEW_SPACE_CARD)));
+    label->SetSubpixelRenderingEnabled(false);
+    label->SetEnabledColor(nala::kColorTextSecondary);
+    label->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(8, 0, 0, 0));
+    label->SetCanProcessEventsWithinSubtree(false);
+    SetAccessibleName(l10n_util::GetStringUTF16(IDS_AGENT_NEW_SPACE_CARD));
+    SetFocusBehavior(FocusBehavior::ALWAYS);
+    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
+                                                  kPlusCardRadius);
+    views::FocusRing::Install(this);
+    UpdateLook();
+  }
+
+  // views::Button:
+  void StateChanged(ButtonState old_state) override { UpdateLook(); }
+
+ private:
+  void UpdateLook() {
+    const bool hot = GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    SetBackground(views::CreateRoundedRectBackground(
+        hot ? nala::kColorContainerBackground : nala::kColorContainerHighlight,
+        kPlusCardRadius));
+    SetBorder(views::CreateRoundedRectBorder(
+        1, kPlusCardRadius,
+        hot ? nala::kColorDividerStrong : nala::kColorDividerSubtle));
+  }
+};
+
+BEGIN_METADATA(NewSpaceCard)
+END_METADATA
 
 // The scrolling body: sections of cards laid out as a grid whose column count
 // follows the width. Cards are kept across updates (matched by profile and
@@ -95,14 +149,23 @@ class AgentSpacesContent : public views::View {
   METADATA_HEADER(AgentSpacesContent, views::View)
 
  public:
+  // `on_new_space` is given the view to anchor a menu to.
   AgentSpacesContent(BrowserWindowInterface* browser,
                      AgentSpaceCardView::ActivateCallback on_activate,
-                     base::RepeatingClosure on_opened)
+                     base::RepeatingClosure on_opened,
+                     base::RepeatingCallback<void(views::View*)> on_new_space)
       : browser_(browser),
         on_activate_(std::move(on_activate)),
-        on_opened_(std::move(on_opened)) {
+        on_opened_(std::move(on_opened)),
+        on_new_space_(std::move(on_new_space)) {
     SetBackground(views::CreateSolidBackground(nala::kColorContainerHighlight));
+    plus_ = AddChildView(std::make_unique<NewSpaceCard>(
+        views::Button::PressedCallback(base::BindRepeating(
+            &AgentSpacesContent::OnPlusPressed, base::Unretained(this)))));
+    plus_->SetVisible(false);
   }
+
+  NewSpaceCard* plus_card() const { return plus_; }
 
   void Sync(const std::vector<AgentSpacesModel::Entry>& entries) {
     std::set<base::FilePath> profiles;
@@ -166,6 +229,9 @@ class AgentSpacesContent : public views::View {
     for (AgentSpaceCardView* card : removed) {
       RemoveChildViewT(card);
     }
+    // The "+" is the last cell, and the last in the tab order.
+    plus_->SetVisible(!sections_.empty());
+    ReorderChildView(plus_, children().size() - 1);
     InvalidateLayout();
   }
 
@@ -213,27 +279,37 @@ class AgentSpacesContent : public views::View {
           section.cards.empty()
               ? 0
               : section.cards.front()->CalculateHeightForWidth(cell_width);
-      for (size_t i = 0; i < section.cards.size(); ++i) {
+      // The "+" is one more cell at the end of the last section.
+      const bool has_plus = &section == &sections_.back();
+      const size_t cells = section.cards.size() + (has_plus ? 1 : 0);
+      for (size_t i = 0; i < cells; ++i) {
         if (apply) {
           const int column = static_cast<int>(i) % columns_;
           const int row = static_cast<int>(i) / columns_;
           // Mirrored in right-to-left locales, so the grid reads the same way
           // as the text.
-          section.cards[i]->SetBoundsRect(GetMirroredRect(gfx::Rect(
+          views::View* cell =
+              i < section.cards.size()
+                  ? static_cast<views::View*>(section.cards[i].get())
+                  : plus_.get();
+          cell->SetBoundsRect(GetMirroredRect(gfx::Rect(
               kMargin + column * (cell_width + kGap),
               y + row * (card_height + kGap), cell_width, card_height)));
         }
       }
-      const int rows =
-          (static_cast<int>(section.cards.size()) + columns_ - 1) / columns_;
+      const int rows = (static_cast<int>(cells) + columns_ - 1) / columns_;
       y += rows * card_height + std::max(0, rows - 1) * kGap + kSectionGap;
     }
     return std::max(0, y - kSectionGap) + kMargin;
   }
 
+  void OnPlusPressed() { on_new_space_.Run(plus_); }
+
   raw_ptr<BrowserWindowInterface> browser_;
   AgentSpaceCardView::ActivateCallback on_activate_;
   base::RepeatingClosure on_opened_;
+  base::RepeatingCallback<void(views::View*)> on_new_space_;
+  raw_ptr<NewSpaceCard> plus_ = nullptr;
   std::vector<Section> sections_;
   std::map<Key, raw_ptr<AgentSpaceCardView>> cards_;
   int columns_ = 1;
@@ -391,7 +467,9 @@ void AgentSpacesPane::Build() {
   content_ = scroll->SetContents(std::make_unique<AgentSpacesContent>(
       browser_,
       base::BindRepeating(&AgentSpacesPane::OnActivate, base::Unretained(this)),
-      base::BindRepeating(&AgentSpacesPane::Close, base::Unretained(this))));
+      base::BindRepeating(&AgentSpacesPane::Close, base::Unretained(this)),
+      base::BindRepeating(&AgentSpacesPane::StartNewSpace,
+                          base::Unretained(this))));
   scroll_ = AddChildView(std::move(scroll));
 
   auto empty = std::make_unique<views::FlexLayoutView>();
@@ -438,6 +516,17 @@ void AgentSpacesPane::OnBack() {
 }
 
 void AgentSpacesPane::OnNewSpace() {
+  StartNewSpace(new_space_button_);
+}
+
+void AgentSpacesPane::StartNewSpace(views::View* anchor) {
+  if (AgentSpacesModel::ProfileSlugs().size() > 1) {
+    new_space_menu_ = std::make_unique<AgentNewSpaceMenu>(
+        browser_, base::BindRepeating(&AgentSpacesPane::OnNewSpaceDone,
+                                      weak_factory_.GetWeakPtr()));
+    new_space_menu_->Run(anchor);
+    return;
+  }
   // The new space takes this window's place; the overview goes away with it.
   AgentSpacesModel::CreateUserSpace(
       browser_, base::BindOnce(&AgentSpacesPane::OnNewSpaceDone,
@@ -453,7 +542,7 @@ void AgentSpacesPane::OnNewSpaceDone(bool created) {
 }
 
 void AgentSpacesPane::ShowAccessMenu() {
-  access_menu_ = std::make_unique<AgentAccessMenu>();
+  access_menu_ = std::make_unique<AgentAccessMenu>(browser_);
   access_menu_->Run(access_button_);
 }
 
@@ -570,6 +659,13 @@ size_t AgentSpacesPane::CardCountForTesting() const {
 
 AgentSpaceCardView* AgentSpacesPane::GetCardForTesting(size_t index) const {
   return content_ ? content_->card(index) : nullptr;
+}
+
+views::View* AgentSpacesPane::GetNewSpaceCardForTesting() const {
+  return content_ && content_->plus_card() &&
+                 content_->plus_card()->GetVisible()
+             ? content_->plus_card()
+             : nullptr;
 }
 
 views::View* AgentSpacesPane::GetCloseButtonForTesting() const {

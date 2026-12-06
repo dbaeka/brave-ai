@@ -31,6 +31,7 @@
 #include "brave/browser/ui/views/toolbar/bookmark_button.h"
 #include "brave/browser/ui/views/toolbar/side_panel_button.h"
 #include "brave/browser/ui/views/workspaces/agent_spaces_badge.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_pane.h"
 #include "brave/browser/ui/views/workspaces/workspaces_bubble_controller.h"
 #include "brave/browser/workspaces/features.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
@@ -58,11 +59,14 @@
 #include "chrome/grit/generated_resources.h"
 #include "components/bookmarks/common/bookmark_pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "ui/base/accelerators/accelerator.h"
 #include "ui/base/hit_test.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/window_open_disposition_utils.h"
 #include "ui/events/event.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/views/bubble/bubble_anchor.h"
 #include "ui/views/layout/flex_layout_types.h"
 #include "ui/views/view_class_properties.h"
@@ -829,8 +833,34 @@ void BraveToolbarView::CreateWorkspaceButtonIfNeeded() {
   if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
     // The button turns into the number of running AI spaces.
     workspaces::AgentSpacesBadge::AttachTo(workspaces_button_);
+    AddAccelerator(ui::Accelerator(ui::VKEY_S, ui::EF_ALT_DOWN));
+    AddAccelerator(
+        ui::Accelerator(ui::VKEY_S, ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN));
   }
 #endif
+}
+
+bool BraveToolbarView::AcceleratorPressed(const ui::Accelerator& accelerator) {
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  if (workspaces_button_ && accelerator.key_code() == ui::VKEY_S &&
+      (accelerator.modifiers() & ui::EF_ALT_DOWN)) {
+    if (accelerator.modifiers() & ui::EF_SHIFT_DOWN) {
+      workspaces::AgentSpacesPane::Show(browser_);
+    } else {
+      // The menu hangs off the Spaces button, or off the toolbar when that is
+      // hidden.
+      auto* controller = WorkspacesBubbleController::From(browser_);
+      CHECK(controller);
+      controller->ShowBubble(
+          workspaces_button_->GetVisible()
+              ? static_cast<views::View*>(workspaces_button_.get())
+              : this,
+          browser_->GetProfile());
+    }
+    return true;
+  }
+#endif
+  return ToolbarView::AcceleratorPressed(accelerator);
 }
 
 void BraveToolbarView::OnWorkspacesButtonPressed() {

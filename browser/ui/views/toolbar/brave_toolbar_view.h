@@ -66,6 +66,8 @@ class BraveToolbarView : public ToolbarView,
   void UpdateHorizontalPadding();
 
   void Init() override;
+  // Alt+S opens the Spaces menu, Alt+Shift+S the spaces overview.
+  bool AcceleratorPressed(const ui::Accelerator& accelerator) override;
   void Layout(PassKey) override;
   void Update(content::WebContents* tab) override;
   void OnEditBookmarksEnabledChanged();

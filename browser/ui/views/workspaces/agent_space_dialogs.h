@@ -26,6 +26,12 @@ void ShowAgentSpaceRenameDialog(const AgentSpacesModel::Entry& entry,
 void CloseAgentSpaceAskingFirst(const AgentSpacesModel::Entry& entry,
                                 BrowserWindowInterface* from);
 
+// Closes every space that is not pinned, after the menu that asked has
+// finished. Unless `only_stopped`, programs still working in them are stopped,
+// so the user confirms first when there are any.
+void CloseUnpinnedAgentSpacesAskingFirst(bool only_stopped,
+                                         BrowserWindowInterface* from);
+
 }  // namespace workspaces
 #endif  // BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 

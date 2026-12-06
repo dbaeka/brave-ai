@@ -11,6 +11,8 @@ source_set("workspaces") {
     "save_workspace_dialog.h",
     "agent_access_menu.cc",
     "agent_access_menu.h",
+    "agent_new_space_menu.cc",
+    "agent_new_space_menu.h",
     "agent_space_card_view.cc",
     "agent_space_card_view.h",
     "agent_space_context_menu.cc",
@@ -42,6 +44,7 @@ source_set("workspaces") {
   # views; the bubble and row views are referenced by browser tests.
   public = [
     "agent_access_menu.h",
+    "agent_new_space_menu.h",
     "agent_space_card_view.h",
     "agent_space_context_menu.h",
     "agent_space_indicator.h",
@@ -82,6 +85,7 @@ source_set("workspaces") {
       "//brave/components/resources:strings_grit",
       "//brave/ui/color:nala_color_id",
       "//chrome/browser/profiles:profile",
+      "//chrome/browser/profiles:profile_util",
       "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/browser/ui/views/frame:browser_view",
       "//components/prefs",

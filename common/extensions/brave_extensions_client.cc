@@ -6,6 +6,7 @@
 #include "brave/common/extensions/brave_extensions_client.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/check_is_test.h"
@@ -13,12 +14,18 @@
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "brave/components/skus/common/skus_utils.h"
+#include "brave/components/update_client/buildflags.h"
 #include "components/component_updater/component_updater_switches.h"
 #include "extensions/common/extension_urls.h"
 
 namespace extensions {
 
 namespace {
+
+// Not constexpr: the build decides, and either branch must stay compiled.
+std::string_view WebstoreUpdateEndpoint() {
+  return BUILDFLAG(WEBSTORE_UPDATE_ENDPOINT);
+}
 
 std::string ParseUpdateUrlHost(std::string options) {
   std::vector<std::string> flags = base::SplitString(
@@ -49,7 +56,10 @@ BraveExtensionsClient::BraveExtensionsClient() = default;
 
 void BraveExtensionsClient::InitializeWebStoreUrls(
     base::CommandLine* command_line) {
-  if (command_line->HasSwitch(switches::kComponentUpdater)) {
+  if (const std::string_view endpoint = WebstoreUpdateEndpoint();
+      !endpoint.empty()) {
+    webstore_update_url_ = GURL(endpoint);
+  } else if (command_line->HasSwitch(switches::kComponentUpdater)) {
     webstore_update_url_ = GURL(ParseUpdateUrlHost(
         command_line->GetSwitchValueASCII(switches::kComponentUpdater)));
   } else {

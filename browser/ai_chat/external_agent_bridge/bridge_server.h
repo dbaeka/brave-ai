@@ -124,6 +124,16 @@ class BridgeServer {
                     int request_id,
                     ExternalAgentTaskRegistry::ActionOutcome outcome);
   void HandleSpaceRead(int connection_id, const Request& request);
+  void HandleSpaceType(int connection_id, const Request& request);
+  void HandleSpaceScroll(int connection_id, const Request& request);
+  void HandleSpaceScreenshot(int connection_id, const Request& request);
+  void OnScreenshot(int connection_id,
+                    int request_id,
+                    std::vector<uint8_t> png);
+  void OnScreenshotSaved(int connection_id,
+                         int request_id,
+                         size_t bytes,
+                         std::string path);
   void OnPageRead(int connection_id,
                   int request_id,
                   std::optional<ExternalAgentTaskRegistry::PageRead> page);

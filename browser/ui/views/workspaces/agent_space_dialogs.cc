@@ -56,6 +56,12 @@ void PostClose(AgentSpacesModel::Entry entry) {
                                 std::move(entry)));
 }
 
+void PostCloseUnpinned(bool only_stopped) {
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&AgentSpacesModel::CloseUnpinned, only_stopped));
+}
+
 }  // namespace
 
 void ShowAgentSpaceRenameDialog(const AgentSpacesModel::Entry& entry,
@@ -99,6 +105,30 @@ void CloseAgentSpaceAskingFirst(const AgentSpacesModel::Entry& entry,
               base::BindOnce(&PostClose, entry),
               ui::DialogModel::Button::Params().SetLabel(
                   l10n_util::GetStringUTF16(IDS_AGENT_SPACE_CLOSE_CONFIRM_OK)))
+          .AddCancelButton(base::DoNothing())
+          .Build();
+  constrained_window::ShowBrowserModal(std::move(model),
+                                       from->GetWindow()->GetNativeWindow());
+}
+
+void CloseUnpinnedAgentSpacesAskingFirst(bool only_stopped,
+                                         BrowserWindowInterface* from) {
+  // Only closing running spaces stops an agent; the rest closes at once.
+  if (only_stopped || !from ||
+      AgentSpacesModel::CountUnpinnedAgentDriven() == 0) {
+    PostCloseUnpinned(only_stopped);
+    return;
+  }
+  auto model =
+      ui::DialogModel::Builder()
+          .SetTitle(
+              l10n_util::GetStringUTF16(IDS_AGENT_CLOSE_ALL_CONFIRM_TITLE))
+          .AddParagraph(ui::DialogModelLabel(
+              l10n_util::GetStringUTF16(IDS_AGENT_CLOSE_ALL_CONFIRM_BODY)))
+          .AddOkButton(
+              base::BindOnce(&PostCloseUnpinned, only_stopped),
+              ui::DialogModel::Button::Params().SetLabel(
+                  l10n_util::GetStringUTF16(IDS_AGENT_CLOSE_ALL_CONFIRM_OK)))
           .AddCancelButton(base::DoNothing())
           .Build();
   constrained_window::ShowBrowserModal(std::move(model),

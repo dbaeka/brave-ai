@@ -67,6 +67,7 @@ constexpr size_t kMaxUrlLength = 2048;
 constexpr size_t kMaxRecentRefusals = 3;
 constexpr base::TimeDelta kRefusalWindow = base::Minutes(2);
 constexpr int kMaxCoordinate = 16384;
+constexpr int kDefaultScreenshotWidth = 1024;
 constexpr int kReadChunk = 4096;
 constexpr base::TimeDelta kFirstLineDeadline = base::Seconds(10);
 
@@ -93,6 +94,37 @@ std::string RandomHex(size_t byte_count) {
   std::vector<uint8_t> bytes(byte_count);
   base::RandBytes(bytes);
   return base::ToLowerASCII(base::HexEncode(bytes));
+}
+
+// Writes the PNG into `dir` (made private if needed), keeping only the newest
+// few pictures there. Returns the path, or empty on failure.
+std::string SaveScreenshot(const base::FilePath& dir,
+                           std::vector<uint8_t> png) {
+  constexpr size_t kKeptScreenshots = 20;
+  if (!EnsurePrivateDirectory(dir)) {
+    return std::string();
+  }
+  std::vector<std::pair<base::Time, base::FilePath>> existing;
+  base::FileEnumerator files(dir, /*recursive=*/false,
+                             base::FileEnumerator::FILES, "shot-*.png");
+  for (base::FilePath file = files.Next(); !file.empty(); file = files.Next()) {
+    existing.emplace_back(files.GetInfo().GetLastModifiedTime(), file);
+  }
+  std::ranges::sort(existing);
+  // Room for the new one: drop the oldest.
+  if (existing.size() >= kKeptScreenshots) {
+    const size_t excess = existing.size() - (kKeptScreenshots - 1);
+    for (size_t i = 0; i < excess; ++i) {
+      base::DeleteFile(existing[i].second);
+    }
+  }
+  const base::FilePath file = dir.AppendASCII("shot-" + RandomHex(8) + ".png");
+  if (!base::WriteFile(file, png) ||
+      !base::SetPosixFilePermissions(file, 0600)) {
+    base::DeleteFile(file);
+    return std::string();
+  }
+  return file.value();
 }
 
 // Removes sockets left by browser processes that no longer exist
@@ -934,6 +966,12 @@ void BridgeServer::Handle(int connection_id, const std::string& line) {
     HandleSpacePointer(connection_id, request, /*click=*/true);
   } else if (request.method == "space.read") {
     HandleSpaceRead(connection_id, request);
+  } else if (request.method == "space.type") {
+    HandleSpaceType(connection_id, request);
+  } else if (request.method == "space.scroll") {
+    HandleSpaceScroll(connection_id, request);
+  } else if (request.method == "space.screenshot") {
+    HandleSpaceScreenshot(connection_id, request);
   } else if (request.method == "space.handover") {
     HandleSpaceHandover(connection_id, request);
   } else if (request.method == "space.setAction") {
@@ -1431,6 +1469,143 @@ void BridgeServer::OnActionDone(
                                                 "The action did not complete"));
       return;
   }
+}
+
+void BridgeServer::HandleSpaceType(int connection_id, const Request& request) {
+  Connection* connection = FindConnection(connection_id);
+  Session* session = SessionFor(connection);
+  const std::optional<int> task_id = request.params.FindInt("task_id");
+  const std::optional<int> tab_id = request.params.FindInt("tab_id");
+  const std::optional<int> x = request.params.FindInt("x");
+  const std::optional<int> y = request.params.FindInt("y");
+  const std::string* text = request.params.FindString("text");
+  const std::optional<bool> enter = request.params.FindBool("enter");
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
+    ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
+               /*close=*/false);
+    return;
+  }
+  if (!tab_id || !text || !x || !y || *x < 0 || *y < 0 || *x > kMaxCoordinate ||
+      *y > kMaxCoordinate ||
+      text->size() > ExternalAgentTaskRegistry::kMaxTypedTextLength) {
+    ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
+               "tab_id, x, y and text (at most 4096 bytes) are required",
+               /*close=*/false);
+    return;
+  }
+  connection->busy = true;
+  registry->TypeText(
+      session->owner, actor_task, tabs::TabHandle(*tab_id), *x, *y, *text,
+      enter.value_or(false),
+      base::BindOnce(&BridgeServer::OnActionDone, weak_factory_.GetWeakPtr(),
+                     connection_id, request.id));
+}
+
+void BridgeServer::HandleSpaceScroll(int connection_id,
+                                     const Request& request) {
+  Connection* connection = FindConnection(connection_id);
+  Session* session = SessionFor(connection);
+  const std::optional<int> task_id = request.params.FindInt("task_id");
+  const std::optional<int> tab_id = request.params.FindInt("tab_id");
+  const std::optional<int> x = request.params.FindInt("x");
+  const std::optional<int> y = request.params.FindInt("y");
+  const std::optional<int> distance = request.params.FindInt("distance");
+  const std::string* direction = request.params.FindString("direction");
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
+    ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
+               /*close=*/false);
+    return;
+  }
+  if (!tab_id || !x || !y || !distance || !direction || *x < 0 || *y < 0 ||
+      *x > kMaxCoordinate || *y > kMaxCoordinate) {
+    ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
+               "tab_id, x, y, direction and distance are required",
+               /*close=*/false);
+    return;
+  }
+  connection->busy = true;
+  registry->Scroll(
+      session->owner, actor_task, tabs::TabHandle(*tab_id), *x, *y, *direction,
+      *distance,
+      base::BindOnce(&BridgeServer::OnActionDone, weak_factory_.GetWeakPtr(),
+                     connection_id, request.id));
+}
+
+void BridgeServer::HandleSpaceScreenshot(int connection_id,
+                                         const Request& request) {
+  Connection* connection = FindConnection(connection_id);
+  Session* session = SessionFor(connection);
+  const std::optional<int> task_id = request.params.FindInt("task_id");
+  const std::optional<int> tab_id = request.params.FindInt("tab_id");
+  const std::optional<int> width = request.params.FindInt("width");
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!tab_id || !ResolveTask(*session, task_id, &registry, &actor_task)) {
+    ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
+               /*close=*/false);
+    return;
+  }
+  connection->busy = true;
+  registry->Screenshot(
+      session->owner, actor_task, tabs::TabHandle(*tab_id),
+      width.value_or(kDefaultScreenshotWidth),
+      base::BindOnce(&BridgeServer::OnScreenshot, weak_factory_.GetWeakPtr(),
+                     connection_id, request.id));
+}
+
+void BridgeServer::OnScreenshot(int connection_id,
+                                int request_id,
+                                std::vector<uint8_t> png) {
+  Connection* connection = FindConnection(connection_id);
+  if (!connection || !connection->busy) {
+    return;
+  }
+  if (png.empty()) {
+    FinishAsync(connection_id,
+                SerializeError(request_id, ErrorCode::kNotPermitted,
+                               "This tab cannot be captured now"));
+    return;
+  }
+  // A picture is far larger than a bridge frame, so it goes to a file only
+  // this user can read, and the client gets the path.
+  const size_t bytes = png.size();
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&SaveScreenshot,
+                     options_.home_discovery_dir.Append("shots"),
+                     std::move(png)),
+      base::BindOnce(&BridgeServer::OnScreenshotSaved,
+                     weak_factory_.GetWeakPtr(), connection_id, request_id,
+                     bytes));
+}
+
+void BridgeServer::OnScreenshotSaved(int connection_id,
+                                     int request_id,
+                                     size_t bytes,
+                                     std::string path) {
+  Connection* connection = FindConnection(connection_id);
+  if (!connection || !connection->busy) {
+    return;
+  }
+  if (path.empty()) {
+    FinishAsync(connection_id,
+                SerializeError(request_id, ErrorCode::kFailed,
+                               "The picture could not be saved"));
+    return;
+  }
+  // What the picture shows was drawn by the web page: a client treats it as
+  // data.
+  base::DictValue result;
+  result.Set("path", std::move(path));
+  result.Set("bytes", static_cast<int>(bytes));
+  base::ListValue untrusted;
+  untrusted.Append("file");
+  result.Set("untrusted", std::move(untrusted));
+  FinishAsync(connection_id, SerializeSuccess(request_id, std::move(result)));
 }
 
 void BridgeServer::HandleSpaceRead(int connection_id, const Request& request) {

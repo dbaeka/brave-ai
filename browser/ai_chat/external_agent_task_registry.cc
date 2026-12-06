@@ -5,14 +5,18 @@
 
 #include "brave/browser/ai_chat/external_agent_task_registry.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
 #include "base/strings/string_util.h"
+#include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "brave/browser/ai_chat/ai_chat_enterprise_policy_checker.h"
 #include "chrome/browser/actor/actor_keyed_service.h"
@@ -20,6 +24,7 @@
 #include "chrome/browser/actor/actor_task.h"
 #include "chrome/browser/actor/actor_task_metadata.h"
 #include "chrome/browser/actor/tab_observation_strategy.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -29,13 +34,20 @@
 #include "chrome/common/webui_url_constants.h"
 #include "components/actor/core/task_source_info.h"
 #include "components/optimization_guide/proto/features/actions_data.pb.h"
+#include "components/prefs/pref_service.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/base_window.h"
 #include "ui/base/mojom/window_open_disposition.mojom.h"
 #include "ui/base/page_transition_types.h"
+#include "ui/gfx/codec/png_codec.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "url/gurl.h"
 #include "url/url_constants.h"
 
@@ -62,6 +74,7 @@ void ExternalAgentTaskRegistry::Shutdown() {
     return;
   }
   weak_ptr_factory_.InvalidateWeakPtrs();
+  pinned_save_timer_.Stop();
   state_changed_subscription_ = {};
   while (!tasks_.empty()) {
     actor::TaskId id = tasks_.begin()->first;
@@ -113,6 +126,8 @@ ExternalAgentTaskRegistry::GetSpaces() const {
                 .name = task.name,
                 .origin = task.granted_origin,
                 .state = state,
+                .end_reason = task.end_reason,
+                .pinned = task.pinned,
                 .client_label = task.client_label};
     if (state == SpaceState::kAgentControl) {
       space.action_summary = task.action_summary;
@@ -334,8 +349,15 @@ bool ExternalAgentTaskRegistry::RequestHandover(
 }
 
 actor::TaskId ExternalAgentTaskRegistry::CreateUserSpace(std::u16string name) {
+  return CreateUserSpaceWithPages(std::move(name), {}, /*show=*/true);
+}
+
+actor::TaskId ExternalAgentTaskRegistry::CreateUserSpaceWithPages(
+    std::u16string name,
+    const std::vector<GURL>& pages,
+    bool show) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
-  if (name.empty() || name.size() > 80) {
+  if (name.empty() || name.size() > kMaxSpaceNameLength) {
     return actor::TaskId();
   }
   // Same record as a space the user took from an agent and stopped: no owner,
@@ -344,10 +366,12 @@ actor::TaskId ExternalAgentTaskRegistry::CreateUserSpace(std::u16string name) {
       actor::TaskSourceInfo(actor::TaskSourceInfo::Client::kExperimentalActor,
                             /*id=*/std::nullopt),
       AIChatEnterprisePolicyChecker::NoEnterprisePolicyChecker());
-  NavigateParams params(profile_, GURL(chrome::kChromeUINewTabURL),
-                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  const GURL first =
+      pages.empty() ? GURL(chrome::kChromeUINewTabURL) : pages.front();
+  NavigateParams params(profile_, first, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
   params.disposition = ui::mojom::WindowOpenDisposition::kNewWindow;
-  params.window_action = NavigateParams::WindowAction::kShowWindow;
+  params.window_action = show ? NavigateParams::WindowAction::kShowWindow
+                              : NavigateParams::WindowAction::kNoAction;
   ::Navigate(&params);
   content::WebContents* contents = params.navigated_or_inserted_contents;
   tabs::TabInterface* tab =
@@ -357,12 +381,26 @@ actor::TaskId ExternalAgentTaskRegistry::CreateUserSpace(std::u16string name) {
                              actor::ActorTask::StoppedReason::kTaskComplete);
     return actor::TaskId();
   }
+  BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
   Task task;
   task.granted_origin = url::Origin();
   task.name = std::move(name);
   task.tabs.insert(tab->GetHandle());
+  if (window) {
+    task.window = window->GetWeakPtr();
+  }
   tasks_.emplace(id, std::move(task));
   actor_service_->StopTask(id, actor::ActorTask::StoppedReason::kStoppedByUser);
+  // The rest of the pages, in the background of that window.
+  for (size_t i = 1; window && i < pages.size(); ++i) {
+    NavigateParams more(window, pages[i], ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+    more.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+    more.window_action = NavigateParams::WindowAction::kNoAction;
+    ::Navigate(&more);
+  }
+  if (!show && window) {
+    window->GetWindow()->Hide();
+  }
   spaces_changed_callbacks_.Notify();
   return id;
 }
@@ -425,14 +463,17 @@ BrowserWindowInterface* ExternalAgentTaskRegistry::GetSpaceWindow(
 
 BrowserWindowInterface* ExternalAgentTaskRegistry::SpaceWindow(
     actor::TaskId task_id) const {
-  for (const tabs::TabHandle& handle : tasks_.at(task_id).tabs) {
+  const Task& task = tasks_.at(task_id);
+  for (const tabs::TabHandle& handle : task.tabs) {
     if (tabs::TabInterface* tab = handle.Get()) {
       if (BrowserWindowInterface* window = tab->GetBrowserWindowInterface()) {
         return window;
       }
     }
   }
-  return nullptr;
+  // The tab the space started with may be gone while its window, with the
+  // user's other tabs, is not.
+  return task.window.get();
 }
 
 void ExternalAgentTaskRegistry::OnTabAdded(
@@ -622,6 +663,116 @@ void ExternalAgentTaskRegistry::Click(const base::UnguessableToken& owner,
   PerformAction(task_id, std::move(actions), std::move(callback));
 }
 
+void ExternalAgentTaskRegistry::TypeText(const base::UnguessableToken& owner,
+                                         actor::TaskId task_id,
+                                         tabs::TabHandle tab,
+                                         int x,
+                                         int y,
+                                         std::string text,
+                                         bool press_enter,
+                                         ActionCallback callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!OwnsTab(owner, task_id, tab) || !ShowsGrantedOrigin(task_id, tab) ||
+      text.size() > kMaxTypedTextLength || !base::IsStringUTF8(text)) {
+    std::move(callback).Run(ActionOutcome::kNotPermitted);
+    return;
+  }
+  optimization_guide::proto::Actions actions;
+  auto* type = actions.add_actions()->mutable_type();
+  type->set_tab_id(tab.raw_value());
+  type->set_text(std::move(text));
+  type->set_follow_by_enter(press_enter);
+  type->set_mode(optimization_guide::proto::TypeAction::DELETE_EXISTING);
+  type->mutable_target()->mutable_coordinate()->set_x(x);
+  type->mutable_target()->mutable_coordinate()->set_y(y);
+  PerformAction(task_id, std::move(actions), std::move(callback));
+}
+
+void ExternalAgentTaskRegistry::Scroll(const base::UnguessableToken& owner,
+                                       actor::TaskId task_id,
+                                       tabs::TabHandle tab,
+                                       int x,
+                                       int y,
+                                       const std::string& direction,
+                                       int distance,
+                                       ActionCallback callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  using ScrollAction = optimization_guide::proto::ScrollAction;
+  ScrollAction::ScrollDirection scroll_direction =
+      ScrollAction::UNKNOWN_SCROLL_DIRECTION;
+  if (direction == "up") {
+    scroll_direction = ScrollAction::UP;
+  } else if (direction == "down") {
+    scroll_direction = ScrollAction::DOWN;
+  } else if (direction == "left") {
+    scroll_direction = ScrollAction::LEFT;
+  } else if (direction == "right") {
+    scroll_direction = ScrollAction::RIGHT;
+  }
+  if (!OwnsTab(owner, task_id, tab) || !ShowsGrantedOrigin(task_id, tab) ||
+      scroll_direction == ScrollAction::UNKNOWN_SCROLL_DIRECTION ||
+      distance < 1 || distance > kMaxScrollDistance) {
+    std::move(callback).Run(ActionOutcome::kNotPermitted);
+    return;
+  }
+  optimization_guide::proto::Actions actions;
+  auto* scroll = actions.add_actions()->mutable_scroll();
+  scroll->set_tab_id(tab.raw_value());
+  scroll->set_direction(scroll_direction);
+  scroll->set_distance(static_cast<float>(distance));
+  scroll->mutable_target()->mutable_coordinate()->set_x(x);
+  scroll->mutable_target()->mutable_coordinate()->set_y(y);
+  PerformAction(task_id, std::move(actions), std::move(callback));
+}
+
+void ExternalAgentTaskRegistry::Screenshot(const base::UnguessableToken& owner,
+                                           actor::TaskId task_id,
+                                           tabs::TabHandle tab,
+                                           int max_width,
+                                           ScreenshotCallback callback) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  tabs::TabInterface* tab_interface = tab.Get();
+  if (!OwnsTab(owner, task_id, tab) || !ShowsGrantedOrigin(task_id, tab) ||
+      !tab_interface || max_width < 1 || max_width > kMaxScreenshotWidth) {
+    std::move(callback).Run({});
+    return;
+  }
+  content::WebContents* contents = tab_interface->GetContents();
+  content::RenderWidgetHostView* view =
+      contents->GetPrimaryMainFrame()->GetView();
+  if (!view || !view->IsSurfaceAvailableForCopy()) {
+    std::move(callback).Run({});
+    return;
+  }
+  gfx::Size page_size = view->GetViewBounds().size();
+  if (page_size.IsEmpty()) {
+    page_size = gfx::Size(1280, 800);
+  }
+  const int width = std::min(max_width, page_size.width());
+  const int height =
+      std::max(1, static_cast<int>(static_cast<int64_t>(width) *
+                                   page_size.height() / page_size.width()));
+  // Keeps a hidden window painting until the copy is done.
+  auto capturer = contents->IncrementCapturerCount(
+      gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/false,
+      /*is_activity=*/false);
+  view->CopyFromSurface(
+      gfx::Rect(), gfx::Size(width, height), base::Seconds(5),
+      base::BindOnce(
+          [](ScreenshotCallback callback, base::ScopedClosureRunner capturer,
+             const content::CopyFromSurfaceResult& result) {
+            std::vector<uint8_t> png;
+            if (result.has_value() && !result->bitmap.drawsNothing()) {
+              if (auto encoded = gfx::PNGCodec::EncodeBGRASkBitmap(
+                      result->bitmap, /*discard_transparency=*/true)) {
+                png = std::move(*encoded);
+              }
+            }
+            std::move(callback).Run(std::move(png));
+          },
+          std::move(callback), std::move(capturer)));
+}
+
 void ExternalAgentTaskRegistry::Disconnect(
     const base::UnguessableToken& owner) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -640,7 +791,7 @@ void ExternalAgentTaskRegistry::Disconnect(
   // The windows stay up, now the user's: ReleaseToUser() may erase entries,
   // so it runs after the walk.
   for (actor::TaskId id : stopped_tasks) {
-    ReleaseToUser(id);
+    ReleaseToUser(id, EndReason::kDisconnected);
     actor_service_->StopTask(id,
                              actor::ActorTask::StoppedReason::kTaskComplete);
   }
@@ -654,26 +805,35 @@ bool ExternalAgentTaskRegistry::FinishTask(const base::UnguessableToken& owner,
   if (owner.is_empty() || it == tasks_.end() || it->second.owner != owner) {
     return false;
   }
-  ReleaseToUser(task_id);
+  ReleaseToUser(task_id, EndReason::kFinished);
   actor_service_->StopTask(task_id,
                            actor::ActorTask::StoppedReason::kTaskComplete);
   spaces_changed_callbacks_.Notify();
   return true;
 }
 
-void ExternalAgentTaskRegistry::ReleaseToUser(actor::TaskId task_id) {
+void ExternalAgentTaskRegistry::ReleaseToUser(actor::TaskId task_id,
+                                              EndReason reason) {
   auto it = tasks_.find(task_id);
   if (it == tasks_.end()) {
     return;
   }
-  if (!SpaceWindow(task_id)) {
+  BrowserWindowInterface* window = SpaceWindow(task_id);
+  if (!window) {
     tasks_.erase(it);
     return;
   }
-  it->second.owner = base::UnguessableToken();
-  ++it->second.control_epoch;
-  it->second.attention.clear();
-  it->second.action_summary.clear();
+  Task& task = it->second;
+  // The first reason stands: finishing stops the actor task, which reports
+  // back here a second time.
+  if (!task.owner.is_empty()) {
+    task.end_reason = reason;
+  }
+  task.window = window->GetWeakPtr();
+  task.owner = base::UnguessableToken();
+  ++task.control_epoch;
+  task.attention.clear();
+  task.action_summary.clear();
 }
 
 bool ExternalAgentTaskRegistry::CloseSpace(actor::TaskId task_id) {
@@ -683,6 +843,7 @@ bool ExternalAgentTaskRegistry::CloseSpace(actor::TaskId task_id) {
     return false;
   }
   const bool agent_driven = !it->second.owner.is_empty();
+  const bool was_pinned = it->second.pinned;
   base::WeakPtr<BrowserWindowInterface> window;
   if (BrowserWindowInterface* space_window = SpaceWindow(task_id)) {
     window = space_window->GetWeakPtr();
@@ -696,6 +857,10 @@ bool ExternalAgentTaskRegistry::CloseSpace(actor::TaskId task_id) {
   }
   if (window) {
     window->GetWindow()->Close();
+  }
+  if (was_pinned) {
+    // Closing it on purpose unpins it.
+    SavePinned();
   }
   spaces_changed_callbacks_.Notify();
   return true;
@@ -713,7 +878,123 @@ bool ExternalAgentTaskRegistry::RenameSpace(actor::TaskId task_id,
   }
   it->second.name = std::u16string(trimmed);
   spaces_changed_callbacks_.Notify();
+  SavePinnedSoon();
   return true;
+}
+
+bool ExternalAgentTaskRegistry::SetPinned(actor::TaskId task_id, bool pinned) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  auto it = tasks_.find(task_id);
+  if (it == tasks_.end()) {
+    return false;
+  }
+  it->second.pinned = pinned;
+  SavePinned();
+  spaces_changed_callbacks_.Notify();
+  return true;
+}
+
+void ExternalAgentTaskRegistry::SavePinnedSoon() {
+  for (const auto& [id, task] : tasks_) {
+    if (task.pinned) {
+      SavePinned();
+      return;
+    }
+  }
+}
+
+void ExternalAgentTaskRegistry::SavePinned() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  constexpr size_t kMaxPinnedPages = 30;
+  constexpr size_t kMaxPageLength = 2048;
+  base::ListValue spaces;
+  for (auto& [id, task] : tasks_) {
+    if (!task.pinned) {
+      continue;
+    }
+    // While the window is open its tabs are the truth; once it is closed the
+    // last saved pages are kept, so the space still comes back.
+    if (BrowserWindowInterface* window = SpaceWindow(id)) {
+      std::vector<std::string> pages;
+      TabStripModel* strip = window->GetTabStripModel();
+      for (int i = 0; i < strip->count() && pages.size() < kMaxPinnedPages;
+           ++i) {
+        content::WebContents* contents = strip->GetWebContentsAt(i);
+        const GURL& url = contents->GetLastCommittedURL();
+        if (url.SchemeIsHTTPOrHTTPS() && url.spec().size() <= kMaxPageLength) {
+          pages.push_back(url.spec());
+        }
+      }
+      task.saved_pages = std::move(pages);
+    }
+    base::ListValue pages;
+    for (const std::string& page : task.saved_pages) {
+      pages.Append(page);
+    }
+    spaces.Append(base::DictValue()
+                      .Set("name", base::UTF16ToUTF8(task.name))
+                      .Set("pages", std::move(pages)));
+  }
+  const bool any = !spaces.empty();
+  profile_->GetPrefs()->SetList(kPinnedSpacesPref, std::move(spaces));
+  if (any && !pinned_save_timer_.IsRunning()) {
+    pinned_save_timer_.Start(
+        FROM_HERE, base::Seconds(15),
+        base::BindRepeating(&ExternalAgentTaskRegistry::SavePinned,
+                            base::Unretained(this)));
+  } else if (!any) {
+    pinned_save_timer_.Stop();
+  }
+}
+
+void ExternalAgentTaskRegistry::RestorePinnedSpaces() {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  const base::ListValue saved =
+      profile_->GetPrefs()->GetList(kPinnedSpacesPref).Clone();
+  for (const base::Value& entry : saved) {
+    const base::DictValue* dict = entry.GetIfDict();
+    const std::string* name = dict ? dict->FindString("name") : nullptr;
+    if (!name) {
+      continue;
+    }
+    // Already up (restored before, or pinned in this run): not twice.
+    const std::u16string name16 = base::UTF8ToUTF16(*name);
+    if (std::ranges::any_of(tasks_, [&](const auto& item) {
+          return item.second.pinned && item.second.name == name16;
+        })) {
+      continue;
+    }
+    std::vector<GURL> pages;
+    if (const base::ListValue* list = dict->FindList("pages")) {
+      for (const base::Value& page : *list) {
+        const std::string* spec = page.GetIfString();
+        GURL url = spec ? GURL(*spec) : GURL();
+        if (url.is_valid() && url.SchemeIsHTTPOrHTTPS()) {
+          pages.push_back(std::move(url));
+        }
+      }
+    }
+    const actor::TaskId id =
+        CreateUserSpaceWithPages(name16, pages, /*show=*/false);
+    if (!id.is_null()) {
+      tasks_.at(id).pinned = true;
+    }
+  }
+  SavePinned();
+}
+
+void ExternalAgentTaskRegistry::CloseUnpinned(bool only_stopped) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  std::vector<actor::TaskId> ids;
+  for (const auto& [id, task] : tasks_) {
+    if (task.pinned || (only_stopped && !task.owner.is_empty())) {
+      continue;
+    }
+    ids.push_back(id);
+  }
+  for (actor::TaskId id : ids) {
+    CloseSpace(id);
+  }
 }
 
 bool ExternalAgentTaskRegistry::SetActionSummary(
@@ -787,6 +1068,10 @@ bool ExternalAgentTaskRegistry::StopForUser(actor::TaskId task_id) {
       !actor_service_->GetTask(task_id)) {
     return false;
   }
+  it->second.end_reason = EndReason::kStopped;
+  if (BrowserWindowInterface* window = SpaceWindow(task_id)) {
+    it->second.window = window->GetWeakPtr();
+  }
   it->second.owner = base::UnguessableToken();
   ++it->second.control_epoch;
   // The space is the user's now and stays up; their own window comes back
@@ -806,10 +1091,13 @@ void ExternalAgentTaskRegistry::OnTaskStateChanged(actor::ActorTask& task) {
   if (task.IsCompleted()) {
     if (task.stopped_reason() ==
         actor::ActorTask::StoppedReason::kStoppedByUser) {
+      if (!it->second.owner.is_empty()) {
+        it->second.end_reason = EndReason::kStopped;
+      }
       it->second.owner = base::UnguessableToken();
       ++it->second.control_epoch;
     } else {
-      ReleaseToUser(task.id());
+      ReleaseToUser(task.id(), EndReason::kFinished);
     }
   } else if (task.IsUnderUserControl()) {
     ++it->second.control_epoch;

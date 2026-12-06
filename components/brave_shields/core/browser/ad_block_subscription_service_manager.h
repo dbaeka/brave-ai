@@ -125,6 +125,9 @@ class AdBlockSubscriptionServiceManager {
 
   bool initialized_;
   void LoadSubscriptionServices();
+  // Subscribes to the public filter lists when this build has no Brave
+  // services key to get lists through the component updater.
+  void SeedDefaultSubscriptions();
   void UpdateSubscriptionPrefs(const GURL& sub_url,
                                const SubscriptionInfo& info);
   void ClearSubscriptionPrefs(const GURL& sub_url);

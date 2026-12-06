@@ -130,6 +130,7 @@ class AgentSpaceCardView : public views::View,
   raw_ptr<views::View> title_row_ = nullptr;
   raw_ptr<views::View> status_dot_ = nullptr;
   raw_ptr<views::Label> name_label_ = nullptr;
+  raw_ptr<views::ImageView> pin_icon_ = nullptr;
   raw_ptr<views::Label> subtitle_label_ = nullptr;
   gfx::ImageSkia preview_image_;
   std::unique_ptr<AgentSpacePreview> preview_;

@@ -51,7 +51,9 @@ async function fixture(handler = async (req) => defaultResult(req)) {
 }
 function defaultResult(req) {
   if (req.method === 'hello') return { result: { protocol: 1, browser_version: 'test', session, resumed: Boolean(req.params.session) } };
-  if (['session.close', 'space.setAction', 'space.finish', 'space.navigate', 'space.moveMouse', 'space.click'].includes(req.method)) return { result: {} };
+  if (['session.close', 'space.setAction', 'space.finish', 'space.navigate', 'space.moveMouse', 'space.click', 'space.type', 'space.scroll'].includes(req.method)) return { result: {} };
+  // The browser saves the picture itself and returns the path.
+  if (req.method === 'space.screenshot') return { result: { path: process.env.FAKE_SHOT, bytes: 8, untrusted: ['file'] } };
   if (req.method === 'space.create') return { result: { task_id: 'task-1' } };
   if (req.method === 'space.createTab') return { result: { tab_id: 7 } };
   if (req.method === 'space.observe') return { result: { url: 'https://example.com/', title: 'Example' } };
@@ -196,6 +198,36 @@ test('CLI sends ids and coordinates as integers, not strings', async () => {
     const bad = await runCli(['click', '--task', 'five', '--tab', '9', '--x', '1', '--y', '2'], env);
     assert.equal(bad.code, 1);
     assert.match(bad.stderr, /--task must be a non-negative integer/);
+  } finally { await f.close(); }
+});
+
+test('type, scroll and screenshot send typed params and validate flags', async () => {
+  const f = await fixture();
+  const env = { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir };
+  try {
+    const out = path.join(f.dir, 'shot.png');
+    process.env.FAKE_SHOT = path.join(f.dir, 'server-shot.png');
+    await fs.writeFile(process.env.FAKE_SHOT, 'fake-png');
+    for (const args of [
+      ['type', '--task', '5', '--tab', '9', '--x', '10', '--y', '20', '--text', 'hello world', '--enter', 'true'],
+      ['scroll', '--task', '5', '--tab', '9', '--x', '10', '--y', '20', '--direction', 'down', '--distance', '600'],
+      ['screenshot', '--task', '5', '--tab', '9', '--width', '800', '--out', out],
+    ]) {
+      const result = await runCli(args, env);
+      assert.equal(result.code, 0, `${args[0]}: ${result.stderr}`);
+    }
+    const sent = Object.fromEntries(f.requests.filter((r) => r.method !== 'hello').map((r) => [r.method, r.params]));
+    assert.deepEqual(sent['space.type'], { task_id: 5, tab_id: 9, x: 10, y: 20, text: 'hello world', enter: true });
+    assert.deepEqual(sent['space.scroll'], { task_id: 5, tab_id: 9, x: 10, y: 20, direction: 'down', distance: 600 });
+    assert.deepEqual(sent['space.screenshot'], { task_id: 5, tab_id: 9, width: 800 });
+    assert.equal((await fs.readFile(out)).toString(), 'fake-png');
+    assert.equal((await fs.stat(out)).mode & 0o777, 0o600);
+    const badDirection = await runCli(['scroll', '--task', '5', '--tab', '9', '--x', '1', '--y', '2', '--direction', 'sideways', '--distance', '5'], env);
+    assert.equal(badDirection.code, 1);
+    assert.match(badDirection.stderr, /--direction must be up, down, left or right/);
+    const badEnter = await runCli(['type', '--task', '5', '--tab', '9', '--x', '1', '--y', '2', '--text', 'a', '--enter', 'yes'], env);
+    assert.equal(badEnter.code, 1);
+    assert.match(badEnter.stderr, /--enter must be true or false/);
   } finally { await f.close(); }
 });
 

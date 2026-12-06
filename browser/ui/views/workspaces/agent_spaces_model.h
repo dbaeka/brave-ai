@@ -73,6 +73,32 @@ class AgentSpacesModel : public ProfileManagerObserver {
   // Ends the space and closes its window; the user's own window comes back.
   static bool Close(const Entry& entry);
   static bool Rename(const Entry& entry, std::u16string name);
+  // A pinned space comes back after a restart and is left alone by
+  // CloseUnpinned().
+  static bool SetPinned(const Entry& entry, bool pinned);
+  // Closes every unpinned space of every profile; with `only_stopped`, those
+  // an agent is still driving stay.
+  static void CloseUnpinned(bool only_stopped);
+  // Settings of AI browsing. Whether programs may use it is kept by the
+  // default AI browsing profile; the overlay settings apply to every profile.
+  static bool BridgeEnabled();
+  static void SetBridgeEnabled(bool enabled);
+  static bool OverlayGlowEnabled();
+  static void SetOverlayGlowEnabled(bool enabled);
+  static bool OverlayDotsEnabled();
+  static void SetOverlayDotsEnabled(bool enabled);
+  // The glow colour presets (none of them blue), by index.
+  static size_t OverlayPresetCount();
+  static std::u16string OverlayPresetName(size_t preset);
+  static size_t OverlayPreset();
+  static void SetOverlayPreset(size_t preset);
+  // How many spaces CloseUnpinned() would close, and how many of those an
+  // agent is still driving.
+  static size_t CountUnpinned(bool only_stopped);
+  static size_t CountUnpinnedAgentDriven();
+  // The AI browsing profiles a new space can live in: "" for the default one,
+  // then the named ones alphabetically.
+  static std::vector<std::string> ProfileSlugs();
   // Opens the space like switching spaces in place: its window takes the
   // frame (and maximised state) of `from`, the window the user is in, and comes
   // to the front; the window left behind stays open. With no `from` the window
@@ -93,8 +119,10 @@ class AgentSpacesModel : public ProfileManagerObserver {
   // Makes a space of the user's own in the default AI browsing profile, like
   // the "+" space in Ego: a new window, taking the place of `from`. `done`
   // runs when it is up, with false if it could not be made.
+  // `slug` picks the AI browsing profile ("" for the default one).
   static void CreateUserSpace(BrowserWindowInterface* from,
-                              base::OnceCallback<void(bool)> done);
+                              base::OnceCallback<void(bool)> done,
+                              const std::string& slug = std::string());
 
   // Who may use AI browsing. Access belongs to external programs, not sites:
   // an allowed program opens spaces without asking, except on sites the user

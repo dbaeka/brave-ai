@@ -6,6 +6,7 @@
 #ifndef BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_TASK_REGISTRY_H_
 #define BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_TASK_REGISTRY_H_
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -16,6 +17,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/timer/timer.h"
 #include "base/unguessable_token.h"
 #include "chrome/common/actor.mojom-forward.h"
 #include "components/actor/core/task_id.h"
@@ -52,11 +54,16 @@ class ExternalAgentTaskRegistry : public KeyedService {
       delete;
 
   enum class SpaceState { kAgentControl, kUserControl, kUserOwned };
+  // Why a space is the user's: they made it, or what ended the agent's part.
+  enum class EndReason { kNone, kStopped, kFinished, kDisconnected };
   struct Space {
     actor::TaskId id;
     std::u16string name;
     url::Origin origin;
     SpaceState state;
+    EndReason end_reason = EndReason::kNone;
+    // Kept across restarts and left alone by "close all".
+    bool pinned = false;
     std::vector<tabs::TabHandle> tabs;
     // Short description of what the agent is doing now; empty when unknown or
     // while the user is in control.
@@ -112,6 +119,39 @@ class ExternalAgentTaskRegistry : public KeyedService {
              int x,
              int y,
              ActionCallback callback);
+  // Types `text` into the field at the coordinates (replacing what it holds),
+  // then presses Enter when `press_enter`. The text is plain and short.
+  static constexpr size_t kMaxTypedTextLength = 4096;
+  void TypeText(const base::UnguessableToken& owner,
+                actor::TaskId task_id,
+                tabs::TabHandle tab,
+                int x,
+                int y,
+                std::string text,
+                bool press_enter,
+                ActionCallback callback);
+  // Scrolls the page under the coordinates by `distance` DIPs (1 to
+  // kMaxScrollDistance) in the direction: "up", "down", "left" or "right".
+  static constexpr int kMaxScrollDistance = 10000;
+  void Scroll(const base::UnguessableToken& owner,
+              actor::TaskId task_id,
+              tabs::TabHandle tab,
+              int x,
+              int y,
+              const std::string& direction,
+              int distance,
+              ActionCallback callback);
+  // A PNG of what the tab shows, at most `max_width` pixels wide; empty when
+  // it could not be captured. Works for a space whose window is hidden.
+  // Like `ReadPage`, it needs the tab to show the granted origin, and what is
+  // in it was drawn by the website.
+  static constexpr int kMaxScreenshotWidth = 2000;
+  using ScreenshotCallback = base::OnceCallback<void(std::vector<uint8_t>)>;
+  void Screenshot(const base::UnguessableToken& owner,
+                  actor::TaskId task_id,
+                  tabs::TabHandle tab,
+                  int max_width,
+                  ScreenshotCallback callback);
   // What a page shows: its visible text and its links. Both were written by
   // the website; callers must treat them as untrusted data.
   struct PageRead {
@@ -177,6 +217,19 @@ class ExternalAgentTaskRegistry : public KeyedService {
   // Ends the space for good: stops the agent if one is driving it, brings back
   // the user's window and closes the space's window with its tabs.
   bool CloseSpace(actor::TaskId task_id);
+  // A pinned space comes back after a restart (its name and pages) and is left
+  // alone by CloseUnpinned().
+  bool SetPinned(actor::TaskId task_id, bool pinned);
+  // Brings back the spaces pinned in an earlier run, as the user's own spaces
+  // in background windows, after the profile has loaded. One that is already up
+  // is not made again, so calling it twice is harmless.
+  void RestorePinnedSpaces();
+  // Closes every space that is not pinned. With `only_stopped`, those an agent
+  // is still driving are left running.
+  void CloseUnpinned(bool only_stopped);
+  // List of {"name": string, "urls": [string]} kept in the profile's prefs.
+  static constexpr char kPinnedSpacesPref[] =
+      "brave.ai_chat.agent_pinned_spaces";
   static constexpr size_t kMaxSpaceNameLength = 80;
   // Renames the space; `name` is trimmed and must not be empty.
   bool RenameSpace(actor::TaskId task_id, std::u16string name);
@@ -191,6 +244,13 @@ class ExternalAgentTaskRegistry : public KeyedService {
     std::u16string action_summary;
     std::u16string client_label;
     std::u16string attention;
+    EndReason end_reason = EndReason::kNone;
+    bool pinned = false;
+    // The pages of a pinned space as last saved, kept for when its window is
+    // closed: pinning outlives the window.
+    std::vector<std::string> saved_pages;
+    // The space's window, so that the space outlives its first tab.
+    base::WeakPtr<BrowserWindowInterface> window;
     // The window the user was in when they opened this space (hidden while the
     // space is up), and the subscription that brings it back if the space's
     // window closes.
@@ -199,9 +259,17 @@ class ExternalAgentTaskRegistry : public KeyedService {
   };
 
   void OnSpaceWindowClosed(actor::TaskId task_id);
+  // CreateUserSpace() with the pages the space opens with (a new tab when
+  // empty), shown or kept hidden.
+  actor::TaskId CreateUserSpaceWithPages(std::u16string name,
+                                         const std::vector<GURL>& pages,
+                                         bool show);
   // Takes the agent out of the space and leaves it to the user, or drops the
   // record if there is no window left to keep.
-  void ReleaseToUser(actor::TaskId task_id);
+  void ReleaseToUser(actor::TaskId task_id, EndReason reason);
+  // Writes the pinned spaces (name and page addresses) to the profile.
+  void SavePinned();
+  void SavePinnedSoon();
   // The window holding the space's tabs, if any is still open.
   BrowserWindowInterface* SpaceWindow(actor::TaskId task_id) const;
   actor::ActorTask* GetOwnedActiveTask(const base::UnguessableToken& owner,
@@ -227,6 +295,10 @@ class ExternalAgentTaskRegistry : public KeyedService {
   std::map<actor::TaskId, Task> tasks_;
   base::RepeatingCallbackList<void()> spaces_changed_callbacks_;
   base::CallbackListSubscription state_changed_subscription_;
+  // Re-saves the pinned spaces' pages while any is pinned: navigation does not
+  // tell the registry, and the windows are gone by the time the profile shuts
+  // down.
+  base::RepeatingTimer pinned_save_timer_;
   base::WeakPtrFactory<ExternalAgentTaskRegistry> weak_ptr_factory_{this};
 };
 

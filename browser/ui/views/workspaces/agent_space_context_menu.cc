@@ -33,6 +33,8 @@ AgentSpaceContextMenu::AgentSpaceContextMenu(AgentSpacesModel::Entry entry,
   model_.SetEnabledAt(*model_.GetIndexOfCommandId(kOpen), has_tab);
   model_.SetEnabledAt(*model_.GetIndexOfCommandId(kOpenInNewWindow), has_tab);
   model_.AddSeparator(ui::NORMAL_SEPARATOR);
+  model_.AddCheckItem(kPin,
+                      l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_PIN));
   model_.AddItem(kRename,
                  l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_RENAME));
   model_.AddItem(kClose, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
@@ -50,6 +52,9 @@ AgentSpaceContextMenu::AgentSpaceContextMenu(AgentSpacesModel::Entry entry,
 }
 
 bool AgentSpaceContextMenu::IsCommandIdChecked(int command_id) const {
+  if (command_id == kPin) {
+    return entry_.space.pinned;
+  }
   return command_id == kAlwaysAsk && AgentSpacesModel::IsAlwaysAsk(entry_);
 }
 
@@ -70,6 +75,10 @@ void AgentSpaceContextMenu::ExecuteCommand(int command_id, int event_flags) {
   if (command_id == kAlwaysAsk) {
     AgentSpacesModel::SetAlwaysAsk(entry_,
                                    !AgentSpacesModel::IsAlwaysAsk(entry_));
+    return;
+  }
+  if (command_id == kPin) {
+    AgentSpacesModel::SetPinned(entry_, !entry_.space.pinned);
     return;
   }
   if (command_id == kClose) {

@@ -31,6 +31,7 @@ class ScrollView;
 namespace workspaces {
 
 class AgentAccessMenu;
+class AgentNewSpaceMenu;
 class AgentSpaceCardView;
 class AgentSpacesContent;
 
@@ -61,6 +62,8 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   int ColumnCountForTesting() const { return columns_; }
   views::View* GetEmptyStateForTesting() const { return empty_state_; }
   views::View* GetCloseButtonForTesting() const;
+  // The "+" cell at the end of the grid; null when there are no spaces.
+  views::View* GetNewSpaceCardForTesting() const;
   views::View* GetBackButtonForTesting() const { return back_button_; }
   views::View* GetNewSpaceButtonForTesting() const { return new_space_button_; }
   bool IsClosingForTesting() const { return closing_; }
@@ -85,6 +88,9 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   void ShowAccessMenu();
   void OnBack();
   void OnNewSpace();
+  // Makes a space of the user's own; with several AI browsing profiles, asks
+  // which one first, in a menu under `anchor`.
+  void StartNewSpace(views::View* anchor);
   void OnNewSpaceDone(bool created);
   void FitToContentArea();
   void UpdateHeader(const std::vector<AgentSpacesModel::Entry>& entries);
@@ -100,6 +106,7 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   raw_ptr<views::View> new_space_button_ = nullptr;
   raw_ptr<views::View> access_button_ = nullptr;
   std::unique_ptr<AgentAccessMenu> access_menu_;
+  std::unique_ptr<AgentNewSpaceMenu> new_space_menu_;
   raw_ptr<views::View> close_button_ = nullptr;
   raw_ptr<views::ScrollView> scroll_ = nullptr;
   raw_ptr<AgentSpacesContent> content_ = nullptr;

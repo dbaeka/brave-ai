@@ -232,7 +232,8 @@ bool IsKnownMethod(const std::string& value) {
          value == "space.status" || value == "space.finish" ||
          value == "space.navigate" || value == "space.moveMouse" ||
          value == "space.click" || value == "space.handover" ||
-         value == "space.read";
+         value == "space.read" || value == "space.type" ||
+         value == "space.scroll" || value == "space.screenshot";
 }
 
 bool IsValidSessionId(const std::string& value) {

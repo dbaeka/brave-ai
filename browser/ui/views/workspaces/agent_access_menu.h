@@ -13,7 +13,10 @@
 #include <string>
 #include <vector>
 
+#include "base/memory/weak_ptr.h"
 #include "ui/menus/simple_menu_model.h"
+
+class BrowserWindowInterface;
 
 namespace views {
 class MenuRunner;
@@ -23,13 +26,22 @@ class View;
 namespace workspaces {
 
 // Which external programs may use AI browsing, and which sites the user wants
-// to be asked about every time. Each entry is an action that takes it away.
+// to be asked about every time (each entry is an action that takes it away),
+// then the settings of AI browsing and the actions that close spaces in bulk.
 class AgentAccessMenu : public ui::SimpleMenuModel::Delegate {
  public:
+  static constexpr int kAllowPrograms = 10;
+  static constexpr int kGlow = 11;
+  static constexpr int kDots = 12;
+  static constexpr int kColour = 13;
+  static constexpr int kCloseStopped = 14;
+  static constexpr int kCloseAll = 15;
+  static constexpr int kColourBase = 20;
   static constexpr int kRevokeBase = 100;
   static constexpr int kStopAskingBase = 200;
 
-  AgentAccessMenu();
+  // `from` is the window the user is in, which a confirmation is shown in.
+  explicit AgentAccessMenu(BrowserWindowInterface* from = nullptr);
   AgentAccessMenu(const AgentAccessMenu&) = delete;
   AgentAccessMenu& operator=(const AgentAccessMenu&) = delete;
   ~AgentAccessMenu() override;
@@ -40,11 +52,15 @@ class AgentAccessMenu : public ui::SimpleMenuModel::Delegate {
   ui::SimpleMenuModel* model() { return &model_; }
 
   // ui::SimpleMenuModel::Delegate:
+  bool IsCommandIdChecked(int command_id) const override;
   void ExecuteCommand(int command_id, int event_flags) override;
 
  private:
+  base::WeakPtr<BrowserWindowInterface> from_;
   std::vector<std::string> clients_;
   std::vector<std::string> origins_;
+  // Declared before the model that points at it.
+  ui::SimpleMenuModel colour_menu_{this};
   ui::SimpleMenuModel model_{this};
   std::unique_ptr<views::MenuRunner> runner_;
 };

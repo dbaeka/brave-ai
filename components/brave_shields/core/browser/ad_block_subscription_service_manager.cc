@@ -15,6 +15,7 @@
 #include "base/base64url.h"
 #include "base/check.h"
 #include "base/containers/map_util.h"
+#include "base/feature_list.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
@@ -29,6 +30,7 @@
 #include "brave/components/brave_shields/core/browser/ad_block_subscription_service_manager_observer.h"
 #include "brave/components/brave_shields/core/common/adblock/rs/src/lib.rs.h"
 #include "brave/components/brave_shields/core/common/brave_shield_constants.h"
+#include "brave/components/brave_shields/core/common/features.h"
 #include "brave/components/brave_shields/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -347,6 +349,7 @@ void AdBlockSubscriptionServiceManager::OnGetDownloadManager(
 
   download_manager_->CancelAllPendingDownloads();
   LoadSubscriptionServices();
+  SeedDefaultSubscriptions();
 
   subscription_update_timer_->Schedule(
       kListCheckInitialDelay, kListRetryInterval,
@@ -415,6 +418,31 @@ std::optional<SubscriptionInfo> AdBlockSubscriptionServiceManager::GetInfo(
 
   return std::make_optional<SubscriptionInfo>(
       BuildInfoFromDict(sub_url, *list_subscription_dict));
+}
+
+void AdBlockSubscriptionServiceManager::SeedDefaultSubscriptions() {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  // Brave's own lists arrive through the component updater, which needs a
+  // Brave services key. A build without one turns this feature on to start
+  // from the public lists instead. Once only, so the user can delete any of
+  // them.
+  if (!base::FeatureList::IsEnabled(
+          features::kBraveAdblockDefaultPublicLists) ||
+      !local_state_ ||
+      local_state_->GetBoolean(prefs::kAdBlockDefaultListsSeeded)) {
+    return;
+  }
+  local_state_->SetBoolean(prefs::kAdBlockDefaultListsSeeded, true);
+  static constexpr auto kDefaultLists = std::to_array<std::string_view>(
+      {"https://easylist.to/easylist/easylist.txt",
+       "https://easylist.to/easylist/easyprivacy.txt",
+       "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+       "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+       "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+       "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"});
+  for (std::string_view list : kDefaultLists) {
+    CreateSubscription(GURL(list));
+  }
 }
 
 void AdBlockSubscriptionServiceManager::LoadSubscriptionServices() {

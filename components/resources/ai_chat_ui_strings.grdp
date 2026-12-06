@@ -1115,6 +1115,60 @@
   <message name="IDS_AGENT_SPACE_STATUS_STOPPED" desc="Status line of an agent space that was stopped and now belongs to the user">
     Stopped
   </message>
+  <message name="IDS_AGENT_SPACE_STATUS_FINISHED" desc="Status line of an agent space whose program finished its task; the space now belongs to the user">
+    Finished
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_DISCONNECTED" desc="Status line of an agent space whose program went away without finishing; the space now belongs to the user">
+    Program disconnected
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_PIN" desc="Check item in a space's menu: keep the space, with its pages, after the browser restarts">
+    Pin space
+  </message>
+  <message name="IDS_AGENT_SPACE_PINNED" desc="Tooltip of the pin icon on a pinned space">
+    Pinned: kept after a restart
+  </message>
+  <message name="IDS_AGENT_NEW_SPACE_IN_PROFILE" desc="Item of the new-space menu: make a new space in the named AI browsing profile">
+    New space in “<ph name="PROFILE">$1<ex>work</ex></ph>”
+  </message>
+  <message name="IDS_AGENT_NEW_SPACE_CARD" desc="Label of the card at the end of the spaces overview that makes a new space">
+    New space
+  </message>
+  <message name="IDS_AGENT_ACCESS_CLOSE_STOPPED" desc="Access menu item: close every space no program is working in, except pinned ones">
+    Close finished spaces
+  </message>
+  <message name="IDS_AGENT_ACCESS_CLOSE_ALL" desc="Access menu item: close every space, except pinned ones">
+    Close all spaces
+  </message>
+  <message name="IDS_AGENT_CLOSE_ALL_CONFIRM_TITLE" desc="Title of the dialog that asks before closing every space while a program is still working in some">
+    Close all spaces?
+  </message>
+  <message name="IDS_AGENT_CLOSE_ALL_CONFIRM_BODY" desc="Body of the dialog that asks before closing every space while a program is still working in some">
+    Programs still working in these spaces will be stopped and their tabs closed. Pinned spaces stay.
+  </message>
+  <message name="IDS_AGENT_CLOSE_ALL_CONFIRM_OK" desc="Confirm button of the dialog that asks before closing every space">
+    Close spaces
+  </message>
+  <message name="IDS_AGENT_ACCESS_ALLOW_PROGRAMS" desc="Check item in the access menu: whether programs may use AI browsing at all">
+    Let programs use AI browsing
+  </message>
+  <message name="IDS_AGENT_ACCESS_GLOW" desc="Check item in the access menu: show a glow around a page a program is controlling">
+    Glow around pages a program controls
+  </message>
+  <message name="IDS_AGENT_ACCESS_DOTS" desc="Check item in the access menu: show moving dots on a page a program is controlling">
+    Dots on pages a program controls
+  </message>
+  <message name="IDS_AGENT_ACCESS_COLOUR" desc="Submenu of the access menu: the colour of the glow around a controlled page">
+    Glow colour
+  </message>
+  <message name="IDS_AGENT_ACCESS_COLOUR_SUNSET" desc="Name of the default glow colour (orange, pink and violet)">
+    Sunset
+  </message>
+  <message name="IDS_AGENT_ACCESS_COLOUR_FOREST" desc="Name of a glow colour (greens)">
+    Forest
+  </message>
+  <message name="IDS_AGENT_ACCESS_COLOUR_VIOLET" desc="Name of a glow colour (violets)">
+    Violet
+  </message>
   <message name="IDS_AGENT_SPACE_SUBTITLE_WITH_DETAIL" desc="Second line of an agent space card: a status or action, then the program that controls the space or the profile it lives in">
     <ph name="STATUS">$1<ex>Agent is working</ex></ph> · <ph name="DETAIL">$2<ex>claude-code</ex></ph>
   </message>

@@ -61,7 +61,9 @@
 #include "components/grit/brave_components_strings.h"
 #include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/web_contents.h"
 #include "content/public/test/browser_test.h"
+#include "content/public/test/browser_test_utils.h"
 #include "net/dns/mock_host_resolver.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_request.h"
@@ -264,6 +266,29 @@ class BridgeBrowserTest : public InProcessBrowserTest {
               "<a href='/chat/1'>Trip planning</a>"
               "<a href='javascript:alert(1)'>Run me</a>"
               "<a href='https://user:pw@a.test/secret'>Secret</a></body>");
+          return response;
+        }));
+    embedded_https_test_server().RegisterRequestHandler(base::BindRepeating(
+        [](const net::test_server::HttpRequest& request)
+            -> std::unique_ptr<net::test_server::HttpResponse> {
+          if (request.relative_url != "/form.html") {
+            return nullptr;
+          }
+          auto response =
+              std::make_unique<net::test_server::BasicHttpResponse>();
+          response->set_content_type("text/html; charset=utf-8");
+          // A field near the top left and a page far taller than the window.
+          response->set_content(
+              "<!doctype html><title>Form</title>"
+              "<body style='margin:0'>"
+              "<input id=f style='position:absolute;left:10px;top:10px;"
+              "width:300px;height:30px'>"
+              "<div id=enter style='margin-top:60px'>no</div>"
+              "<div style='height:6000px'></div>"
+              "<script>document.getElementById('f').addEventListener("
+              "'keydown', e => { if (e.key === 'Enter') "
+              "document.getElementById('enter').textContent = 'yes'; });"
+              "</script></body>");
           return response;
         }));
     embedded_https_test_server().ServeFilesFromSourceDirectory(
@@ -1415,6 +1440,112 @@ IN_PROC_BROWSER_TEST_F(BridgeBrowserTest, ReadReturnsCleanedPageTextAndLinks) {
   ASSERT_TRUE(registry()->PauseForUser(ActorId(task_id)));
   EXPECT_EQ(ErrorCodeOf(talk("space.read", read_params.Clone())),
             "not_permitted");
+}
+
+// Typing, scrolling and screenshots act on the real page of a real (hidden)
+// space: the field holds what was typed, Enter reached it, the page moved, and
+// the picture is a PNG in a folder only this user can read.
+IN_PROC_BROWSER_TEST_F(BridgeBrowserTest, TypeScrollAndScreenshotActOnThePage) {
+  StartBridge();
+  const std::string origin =
+      embedded_https_test_server().GetURL("a.test", "/").spec();
+  Reply created = Talk({HelloLine(1), CreateLine(2, "Form", origin)}, 2);
+  ASSERT_EQ(created.lines.size(), 2u);
+  const std::string session =
+      *ResultOf(Parse(created.lines[0]))->FindString("session");
+  const int task_id = *ResultOf(Parse(created.lines[1]))->FindInt("task_id");
+  auto talk = [&](const std::string& method, base::DictValue params) {
+    Reply reply = Talk({HelloLine(1, "test-client", session),
+                        Line(2, method, std::move(params))},
+                       2);
+    return reply.lines.size() == 2 ? reply.lines[1] : std::string();
+  };
+  Reply tab_reply = Talk({HelloLine(1, "test-client", session),
+                          TaskLine(2, "space.createTab", task_id)},
+                         2);
+  const int tab = *ResultOf(Parse(tab_reply.lines[1]))->FindInt("tab_id");
+  auto params = [&] {
+    base::DictValue p;
+    p.Set("task_id", task_id);
+    p.Set("tab_id", tab);
+    return p;
+  };
+
+  // about:blank is not the granted origin: none of the three may act on it.
+  {
+    base::DictValue type = params();
+    type.Set("x", 30);
+    type.Set("y", 25);
+    type.Set("text", "hello");
+    EXPECT_EQ(ErrorCodeOf(talk("space.type", std::move(type))),
+              "not_permitted");
+    EXPECT_EQ(ErrorCodeOf(talk("space.screenshot", params())), "not_permitted");
+  }
+
+  base::DictValue go = params();
+  go.Set("url",
+         embedded_https_test_server().GetURL("a.test", "/form.html").spec());
+  ASSERT_EQ(ErrorCodeOf(talk("space.navigate", std::move(go))), "");
+  content::WebContents* contents = tabs::TabHandle(tab).Get()->GetContents();
+
+  base::DictValue type = params();
+  type.Set("x", 30);
+  type.Set("y", 25);
+  type.Set("text", "hello");
+  type.Set("enter", true);
+  ASSERT_EQ(ErrorCodeOf(talk("space.type", std::move(type))), "");
+  EXPECT_EQ(content::EvalJs(contents, "document.getElementById('f').value"),
+            "hello");
+  EXPECT_EQ(
+      content::EvalJs(contents, "document.getElementById('enter').textContent"),
+      "yes");
+
+  base::DictValue scroll = params();
+  scroll.Set("x", 100);
+  scroll.Set("y", 200);
+  scroll.Set("direction", "down");
+  scroll.Set("distance", 400);
+  ASSERT_EQ(ErrorCodeOf(talk("space.scroll", std::move(scroll))), "");
+  EXPECT_GT(content::EvalJs(contents, "window.scrollY").ExtractDouble(), 0);
+
+  // Bad input never reaches the page.
+  {
+    base::DictValue sideways = params();
+    sideways.Set("x", 100);
+    sideways.Set("y", 200);
+    sideways.Set("direction", "sideways");
+    sideways.Set("distance", 10);
+    EXPECT_EQ(ErrorCodeOf(talk("space.scroll", std::move(sideways))),
+              "not_permitted");
+    base::DictValue too_long = params();
+    too_long.Set("x", 30);
+    too_long.Set("y", 25);
+    too_long.Set(
+        "text",
+        std::string(ExternalAgentTaskRegistry::kMaxTypedTextLength + 1, 'a'));
+    EXPECT_EQ(ErrorCodeOf(talk("space.type", std::move(too_long))),
+              "bad_request");
+    EXPECT_EQ(content::EvalJs(contents, "document.getElementById('f').value"),
+              "hello");
+  }
+
+  const base::DictValue shot = Parse(talk("space.screenshot", params()));
+  ASSERT_TRUE(ResultOf(shot)) << base::WriteJson(shot).value_or("");
+  const std::string* path = ResultOf(shot)->FindString("path");
+  ASSERT_TRUE(path);
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  std::string png;
+  ASSERT_TRUE(base::ReadFileToString(base::FilePath(*path), &png));
+  EXPECT_EQ(png.substr(1, 3), "PNG");
+  EXPECT_EQ(static_cast<size_t>(*ResultOf(shot)->FindInt("bytes")), png.size());
+  EXPECT_GT(png.size(), 100u);
+  int mode = 0;
+  ASSERT_TRUE(base::GetPosixFilePermissions(base::FilePath(*path), &mode));
+  EXPECT_EQ(mode & 077, 0) << "Only this user can read the picture.";
+
+  // The user taking over blocks all three.
+  ASSERT_TRUE(registry()->PauseForUser(ActorId(task_id)));
+  EXPECT_EQ(ErrorCodeOf(talk("space.screenshot", params())), "not_permitted");
 }
 
 }  // namespace

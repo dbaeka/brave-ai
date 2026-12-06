@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "base/values.h"
+#include "brave/browser/ai_chat/external_agent_task_registry.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 
@@ -58,6 +59,7 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
   registry->RegisterBooleanPref(kEnabled, false);
   registry->RegisterListPref(kAllowedClients);
   registry->RegisterListPref(kAlwaysAskOrigins);
+  registry->RegisterListPref(ExternalAgentTaskRegistry::kPinnedSpacesPref);
 }
 
 bool IsClientAllowed(const PrefService* prefs, const std::string& client) {

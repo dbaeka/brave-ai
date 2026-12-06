@@ -49,7 +49,7 @@ async function createConnectedClient() {
 
 async function main(args) {
   const command = args.shift();
-  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|read|navigate|move|click|action|handover|wait|status|finish|session|run|skill|version>');
+  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|read|navigate|move|click|type|scroll|screenshot|action|handover|wait|status|finish|session|run|skill|version>');
   if (command === 'skill') {
     if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
     process.stdout.write(await fs.readFile(path.join(root, 'guide/GUIDE.md'), 'utf8'));
@@ -102,7 +102,18 @@ async function main(args) {
   } else if (command === 'action') parsed = integers(flags(args, ['task', 'summary']), ['task']);
   else if (command === 'navigate') parsed = integers(flags(args, ['task', 'tab', 'url']), ['task', 'tab']);
   else if (command === 'move' || command === 'click') parsed = integers(flags(args, ['task', 'tab', 'x', 'y']), ['task', 'tab', 'x', 'y']);
-  else if (command === 'session') {
+  else if (command === 'type') {
+    // --enter true presses Enter after the text.
+    parsed = integers(flags(args, ['task', 'tab', 'x', 'y', 'text', 'enter'], ['task', 'tab', 'x', 'y', 'text']), ['task', 'tab', 'x', 'y']);
+    if (parsed.enter !== undefined && parsed.enter !== 'true' && parsed.enter !== 'false') throw new Error('--enter must be true or false');
+  } else if (command === 'scroll') {
+    parsed = integers(flags(args, ['task', 'tab', 'x', 'y', 'direction', 'distance']), ['task', 'tab', 'x', 'y', 'distance']);
+    if (!['up', 'down', 'left', 'right'].includes(parsed.direction)) throw new Error('--direction must be up, down, left or right');
+  } else if (command === 'screenshot') {
+    // Prints the path of the PNG the browser saved (in ~/.brave-ai/shots, which
+    // keeps the newest 20); --out FILE copies it there (mode 0600).
+    parsed = integers(flags(args, ['task', 'tab', 'width', 'out'], ['task', 'tab']), ['task', 'tab', 'width']);
+  } else if (command === 'session') {
     operation = args.shift();
     if (operation !== 'close' || args.length) throw new Error(`Unknown session command: ${operation ?? ''}`);
   } else throw new Error(`Unknown command: ${command}`);
@@ -126,6 +137,18 @@ async function main(args) {
     else if (command === 'navigate') result = await client.call('space.navigate', { task_id: parsed.task, tab_id: parsed.tab, url: parsed.url }, { timeout: 60_000 });
     else if (command === 'move' || command === 'click') {
       result = await client.call(command === 'move' ? 'space.moveMouse' : 'space.click', { task_id: parsed.task, tab_id: parsed.tab, x: parsed.x, y: parsed.y }, { timeout: 60_000 });
+    } else if (command === 'type') {
+      result = await client.call('space.type', { task_id: parsed.task, tab_id: parsed.tab, x: parsed.x, y: parsed.y, text: parsed.text, enter: parsed.enter === 'true' }, { timeout: 60_000 });
+    } else if (command === 'scroll') {
+      result = await client.call('space.scroll', { task_id: parsed.task, tab_id: parsed.tab, x: parsed.x, y: parsed.y, direction: parsed.direction, distance: parsed.distance }, { timeout: 60_000 });
+    } else if (command === 'screenshot') {
+      result = await client.call('space.screenshot', parsed.width === undefined ? { task_id: parsed.task, tab_id: parsed.tab } : { task_id: parsed.task, tab_id: parsed.tab, width: parsed.width }, { timeout: 60_000 });
+      if (parsed.out) {
+        // The browser keeps only its newest few pictures; --out keeps one.
+        await fs.copyFile(result.path, parsed.out);
+        await fs.chmod(parsed.out, 0o600);
+        result = { ...result, path: path.resolve(parsed.out) };
+      }
     } else {
       result = await client.call('session.close', {});
       await store.clear(clientName);

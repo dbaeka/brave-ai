@@ -54,6 +54,7 @@ constexpr int kTitleRowHeight = 22;
 constexpr int kSubtitleGap = 2;
 constexpr int kSubtitleHeight = 18;
 constexpr int kStatusDotSize = 8;
+constexpr int kPinIconSize = 14;
 constexpr int kControlsMargin = 10;
 constexpr int kCloseButtonSize = 28;
 // Frame aspect ratio 16:10.
@@ -268,6 +269,11 @@ void AgentSpaceCardView::Rebuild() {
       views::kFlexBehaviorKey,
       views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
                                views::MaximumFlexSizeRule::kUnbounded));
+  pin_icon_ = title_row->AddChildView(std::make_unique<views::ImageView>());
+  pin_icon_->SetImage(ui::ImageModel::FromVectorIcon(
+      kLeoPinIcon, nala::kColorIconDefault, kPinIconSize));
+  pin_icon_->SetTooltipText(l10n_util::GetStringUTF16(IDS_AGENT_SPACE_PINNED));
+  pin_icon_->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 6, 0, 0));
   title_row_ = AddChildView(std::move(title_row));
 
   subtitle_label_ = AddChildView(std::make_unique<views::Label>());
@@ -292,6 +298,7 @@ void AgentSpaceCardView::RefreshText() {
 
   name_label_->SetText(space.name);
   name_label_->SetTooltipText(space.name);
+  pin_icon_->SetVisible(space.pinned);
 
   // A refused "Return to agent" replaces the status for a few seconds.
   const std::u16string subtitle =

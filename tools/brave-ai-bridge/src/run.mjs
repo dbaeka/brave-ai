@@ -10,6 +10,14 @@ function spaceApi(client, taskId) {
     navigate: async (tabId, url) => client.call('space.navigate', { task_id: taskId, tab_id: tabId, url }, { timeout: 60_000 }),
     moveMouse: async (tabId, x, y) => client.call('space.moveMouse', { task_id: taskId, tab_id: tabId, x, y }, { timeout: 60_000 }),
     click: async (tabId, x, y) => client.call('space.click', { task_id: taskId, tab_id: tabId, x, y }, { timeout: 60_000 }),
+    // Types into the field at x, y (replacing what it holds); `enter` presses
+    // Enter afterwards.
+    type: async (tabId, x, y, text, { enter = false } = {}) => client.call('space.type', { task_id: taskId, tab_id: tabId, x, y, text, enter }, { timeout: 60_000 }),
+    // direction: 'up' | 'down' | 'left' | 'right'; distance in CSS pixels.
+    scroll: async (tabId, x, y, direction, distance) => client.call('space.scroll', { task_id: taskId, tab_id: tabId, x, y, direction, distance }, { timeout: 60_000 }),
+    // {path, bytes, untrusted}: a PNG of what the tab shows, saved by the
+    // browser in ~/.brave-ai/shots. The picture is page data.
+    screenshot: async (tabId, width) => client.call('space.screenshot', width === undefined ? { task_id: taskId, tab_id: tabId } : { task_id: taskId, tab_id: tabId, width }, { timeout: 60_000 }),
     setAction: async (text) => client.call('space.setAction', { task_id: taskId, summary: text }),
     // Hands the space to the user and marks that the agent needs them.
     handover: async (reason) => client.call('space.handover', { task_id: taskId, reason }),

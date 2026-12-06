@@ -29,6 +29,11 @@ namespace brave {
 
 namespace {
 
+// Not constexpr: the build decides, and both branches must stay compiled.
+bool HasServicesKey() {
+  return !std::string_view(BUILDFLAG(BRAVE_SERVICES_KEY)).empty();
+}
+
 constexpr char kBraveServiceSignatureHeader[] = "BraveServiceSignature";
 constexpr auto kSearchDomains = base::MakeFixedFlatSet<std::string_view>(
     {"search.brave.com", "search.brave.software"});
@@ -56,10 +61,14 @@ int OnBeforeStartTransaction_BraveServiceKey(
 
   if (url.SchemeIs(url::kHttpsScheme)) {
     const bool is_search_domain = kSearchDomains.contains(url.host());
-    if (is_search_domain ||
-        std::any_of(
-            allowed_domains->begin(), allowed_domains->end(),
-            [&url](const auto& domain) { return url.DomainIs(domain); })) {
+    // A build without a services key has nothing to send; an empty header would
+    // only tell the server (Google's, when updates are repointed) that this is
+    // Brave.
+    if (HasServicesKey() &&
+        (is_search_domain ||
+         std::any_of(
+             allowed_domains->begin(), allowed_domains->end(),
+             [&url](const auto& domain) { return url.DomainIs(domain); }))) {
       headers->SetHeader(kBraveServicesKeyHeader,
                          BUILDFLAG(BRAVE_SERVICES_KEY));
     }

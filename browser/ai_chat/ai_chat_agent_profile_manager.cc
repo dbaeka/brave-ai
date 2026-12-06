@@ -31,6 +31,10 @@
 #include "third_party/skia/include/core/SkColor.h"
 
 #if !BUILDFLAG(IS_ANDROID)
+#include "base/task/single_thread_task_runner.h"
+#include "base/time/time.h"
+#include "brave/browser/ai_chat/external_agent_task_registry.h"
+#include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/themes/theme_service_factory.h"
 #endif
@@ -97,6 +101,23 @@ void AIChatAgentProfileManager::OnProfileAdded(Profile* profile) {
   if (!profile->IsAIChatAgent()) {
     return;
   }
+
+#if !BUILDFLAG(IS_ANDROID)
+  // Spaces the user pinned come back in background windows, a moment after
+  // the profile is up so that start-up is not slowed.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<Profile> weak_profile) {
+            if (weak_profile) {
+              ExternalAgentTaskRegistryFactory::GetForProfile(
+                  weak_profile.get())
+                  ->RestorePinnedSpaces();
+            }
+          },
+          profile->GetWeakPtr()),
+      base::Seconds(3));
+#endif
 
   // Brave Origin manages AI Chat as a profile-scoped policy that might default
   // to disabled for newly-created profiles. The agent profile is only ever

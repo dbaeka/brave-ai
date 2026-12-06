@@ -97,22 +97,29 @@ void WorkspacesBubbleView::RebuildAgentSpaces() {
         heading->font_list().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
     heading->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 10, 0, 0));
     header_layout->SetFlexForView(heading, 1);
-    // The actions sit on a row of their own: the menu is narrow.
-    auto* actions =
-        agent_container_->AddChildView(std::make_unique<views::View>());
-    auto* actions_layout =
-        actions->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
-    actions_layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
+    // The menu is narrow: three text buttons do not fit side by side (the
+    // last one was cut to "Ov…"), so "Back to my window" gets a row of its own
+    // and the other two share the next.
+    const auto add_row = [this]() {
+      auto* row =
+          agent_container_->AddChildView(std::make_unique<views::View>());
+      auto* row_layout =
+          row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+              views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+      row_layout->set_cross_axis_alignment(
+          views::BoxLayout::CrossAxisAlignment::kCenter);
+      return row;
+    };
     BrowserWindowInterface* current = AnchorBrowser(GetAnchorView());
     if (current && workspaces::AgentSpacesModel::CanGoBack(current)) {
-      auto* back = actions->AddChildView(std::make_unique<views::MdTextButton>(
-          base::BindRepeating(&WorkspacesBubbleView::OnAgentBack,
-                              weak_factory_.GetWeakPtr()),
-          l10n_util::GetStringUTF16(IDS_AGENT_BACK_TO_WINDOW)));
+      auto* back =
+          add_row()->AddChildView(std::make_unique<views::MdTextButton>(
+              base::BindRepeating(&WorkspacesBubbleView::OnAgentBack,
+                                  weak_factory_.GetWeakPtr()),
+              l10n_util::GetStringUTF16(IDS_AGENT_BACK_TO_WINDOW)));
       back->SetStyle(ui::ButtonStyle::kText);
     }
+    auto* actions = add_row();
     auto* create = actions->AddChildView(std::make_unique<views::MdTextButton>(
         base::BindRepeating(&WorkspacesBubbleView::OnAgentNewSpace,
                             weak_factory_.GetWeakPtr()),

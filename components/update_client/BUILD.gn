@@ -8,6 +8,13 @@ import("//build/buildflag_header.gni")
 declare_args() {
   updater_dev_endpoint = "https://go-updater-dev.bravesoftware.com/extensions"
   updater_prod_endpoint = "https://go-updater.brave.com/extensions"
+
+  # Where extensions are installed and updated from. Empty: the updater
+  # endpoint above, which serves extensions too. A build that sends component
+  # updates elsewhere (whose endpoint does not speak the extension protocol)
+  # sets this, for example to the Chrome Web Store's
+  # "https://clients2.google.com/service/update2/crx".
+  webstore_update_endpoint = ""
 }
 
 if (is_official_build) {
@@ -20,6 +27,7 @@ buildflag_header("buildflags") {
   flags = [
     "UPDATER_DEV_ENDPOINT=\"$updater_dev_endpoint\"",
     "UPDATER_PROD_ENDPOINT=\"$updater_prod_endpoint\"",
+    "WEBSTORE_UPDATE_ENDPOINT=\"$webstore_update_endpoint\"",
   ]
 }
 

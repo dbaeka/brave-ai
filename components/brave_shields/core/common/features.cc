@@ -14,6 +14,12 @@ BASE_FEATURE(kAdBlockDefaultResourceUpdateInterval,
 // allow first-party requests in "standard" blocking mode regardless of whether
 // or not they appear in a filter list.
 BASE_FEATURE(kBraveAdblockDefault1pBlocking, base::FEATURE_DISABLED_BY_DEFAULT);
+// When enabled, Brave subscribes once to a set of public filter lists
+// (EasyList, EasyPrivacy and uBlock Origin's) that it downloads itself. For a
+// build that cannot get Brave's lists through the component updater (no
+// services key).
+BASE_FEATURE(kBraveAdblockDefaultPublicLists,
+             base::FEATURE_DISABLED_BY_DEFAULT);
 // When enabled, Brave will issue DNS queries for requests that the adblock
 // engine has not blocked, then check them again with the original hostname
 // substituted for any canonical name found.
