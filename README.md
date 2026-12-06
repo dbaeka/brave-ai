@@ -153,7 +153,7 @@ cd tools/brave-ai-bridge && node --test
 
 - **HD streaming.** Prime Video plays in standard definition. Dia, which gets HD, ships a Widevine host signature file this build lacks and cannot obtain (Widevine issues them to licensed browser vendors); that is the likely cause, not a confirmed one.
 - **iCloud Passwords and passkeys on the Mac.** Apple's helper and platform authenticator accept only allow-listed browser identities. Phone-based (hybrid) passkey sign-in is the route that works.
-- **Import from other browsers** (cookies, sessions, tabs, profiles) is planned, not built: [issue #1](https://github.com/dbaeka/brave-core/issues/1).
+- **Import from other browsers** (cookies, sessions, tabs, profiles) is planned, not built: [issue #1](https://github.com/dbaeka/brave-ai/issues/1).
 - macOS on Apple Silicon only. There is no Windows or Linux transport.
 
 ## Where things live

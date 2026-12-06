@@ -33,7 +33,7 @@ cd ~/brave-ai-checkpoint && shasum -a 256 -c SHA256SUMS
 ## Restore
 
 1. **Same layout.** The build tree must be at `/Users/dbaeka/brave-ai-build/src` (a path without spaces, brave-core at `src/brave`), with the Xcode and node versions in `manifest.txt`. The recorded build paths are relative; nothing here has been test-restored at a different location.
-2. **Sources.** Clone this repo at the commit in `manifest.txt` into `src/brave`, then run `pnpm run init` (or `gclient sync`) so Chromium is checked out at the ref in `manifest.txt` and Brave's patches are applied. Use the `gclient` file from the checkpoint if init does not create one.
+2. **Sources.** Clone `https://github.com/dbaeka/brave-ai` (this repo; formerly `brave-core`) at the commit in `manifest.txt` into `src/brave`, then run `pnpm run init` (or `gclient sync`) so Chromium is checked out at the ref in `manifest.txt` and Brave's patches are applied. Use the `gclient` file from the checkpoint if init does not create one.
 3. **Builds.** From `/Users/dbaeka/brave-ai-build/src/out`:
    ```bash
    zstd -dc ~/brave-ai-checkpoint/release-out.tar.zst | tar -xf -
