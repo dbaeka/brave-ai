@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/environment.h"
 #include "base/files/file_util.h"
 #include "base/functional/callback_helpers.h"
 #include "base/location.h"
@@ -27,6 +28,7 @@
 #include "base/unguessable_token.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "content/public/test/browser_test_utils.h"
+#include "net/base/filename_util.h"
 #include "ui/snapshot/snapshot.h"
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 #include "base/values.h"
@@ -1315,26 +1317,40 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
                 background + "\">" + title + "</body>");
   };
 
-  const actor::TaskId a = AddSpace(u"Price research", u"claude-code");
+  const actor::TaskId a = AddSpace(u"API research", u"claude-code");
   const auto owner_a = last_owner_;
-  const actor::TaskId b = AddSpace(u"ChatGPT chats", u"brave-ai-cli");
+  const actor::TaskId b = AddSpace(u"Invoice export", u"brave-ai-cli");
   const auto owner_b = last_owner_;
   const actor::TaskId c = AddSpace(u"Flight booking", u"claude-code");
   const actor::TaskId e = AddSpace(u"Weekly report", u"claude-code");
   const auto owner_e = last_owner_;
-  ASSERT_EQ(tabs_.size(), 4u);
-  const std::array<const char*, 4> backgrounds = {"%23123b6d", "%23242424",
-                                                  "%23215f4a", "%23653a1e"};
-  const std::array<const char*, 4> titles = {"Laptop deals", "ChatGPT",
-                                             "Flights to Lisbon", "Report"};
+  const actor::TaskId f = AddSpace(u"Code review", u"codex");
+  const auto owner_f = last_owner_;
+  ASSERT_EQ(tabs_.size(), 5u);
+  // With BRAVE_AI_SHOT_PAGES pointing at a directory of docs/login/flights/
+  // report/review .html pages (tools/brave-ai-build/readme-pages), the spaces
+  // show realistic pages; otherwise flat coloured placeholders.
+  const std::string pages_dir =
+      base::Environment::Create()->GetVar("BRAVE_AI_SHOT_PAGES").value_or("");
+  const std::array<const char*, 5> names = {"docs", "login", "flights",
+                                            "report", "review"};
+  const std::array<const char*, 5> backgrounds = {
+      "%23123b6d", "%23242424", "%23215f4a", "%23653a1e", "%23401f5c"};
   for (size_t i = 0; i < tabs_.size(); ++i) {
-    ASSERT_TRUE(content::NavigateToURL(tabs_[i].Get()->GetContents(),
-                                       page(backgrounds[i], titles[i])));
+    const GURL url =
+        pages_dir.empty()
+            ? page(backgrounds[i], names[i])
+            : net::FilePathToFileURL(
+                  base::FilePath::FromUTF8Unsafe(pages_dir).AppendASCII(
+                      std::string(names[i]) + ".html"));
+    ASSERT_TRUE(content::NavigateToURL(tabs_[i].Get()->GetContents(), url));
   }
   ASSERT_TRUE(registry_->SetActionSummary(
-      owner_a, a, u"Comparing laptop prices on three shops"));
+      owner_a, a, u"Reading the webhook docs and noting retry rules"));
+  ASSERT_TRUE(registry_->SetActionSummary(owner_f, f,
+                                          u"Reviewing PR #284 on sync-engine"));
   ASSERT_TRUE(registry_->RequestHandover(
-      owner_b, b, u"Log in to ChatGPT, then press Return"));
+      owner_b, b, u"Log in to Ledgerly, then press Return"));
   ASSERT_TRUE(registry_->PauseForUser(c));
   ASSERT_TRUE(registry_->FinishTask(owner_e, e));
   const actor::TaskId d = registry_->CreateUserSpace(u"Space 1");
