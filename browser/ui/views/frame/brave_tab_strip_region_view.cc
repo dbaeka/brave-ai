@@ -20,6 +20,7 @@
 #include "brave/components/vector_icons/vector_icons.h"
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 #include "brave/browser/ui/views/workspaces/agent_space_indicator.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_badge.h"
 #include "brave/components/ai_chat/core/common/features.h"
 #endif
 #include "build/build_config.h"
@@ -283,8 +284,10 @@ void BraveHorizontalTabStripRegionView::CreateWorkspaceButtonIfNeeded() {
   auto* bwi = tab_strip_->GetBrowserWindowInterface();
   bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-  show_spaces |= bwi->GetProfile()->IsAIChatAgent() &&
-                 ai_chat::features::IsAIChatAgentProfileEnabled();
+  // AI spaces run in the background and are reached from the window the user
+  // is in, whichever profile that is: the Spaces button is in every normal
+  // window and becomes a numbered circle while agents have spaces.
+  show_spaces |= ai_chat::features::IsAIChatAgentProfileEnabled();
 #endif
   if (!show_spaces) {
     return;
@@ -320,6 +323,10 @@ void BraveHorizontalTabStripRegionView::CreateWorkspaceButtonIfNeeded() {
       l10n_util::GetStringUTF16(IDS_ACCNAME_WORKSPACES_BUTTON));
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
+    // The button turns into the number of running AI spaces.
+    workspaces::AgentSpacesBadge::AttachTo(workspaces_button_);
+  }
   // In an AI browsing window, say which profile and space this is.
   if (auto indicator = workspaces::CreateAgentSpaceIndicatorIfNeeded(bwi)) {
     indicator->SetProperty(views::kCrossAxisAlignmentKey,

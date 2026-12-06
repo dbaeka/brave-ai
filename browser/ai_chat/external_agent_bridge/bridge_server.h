@@ -23,8 +23,10 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/unguessable_token.h"
+#include "brave/browser/ai_chat/external_agent_bridge/bridge_consent.h"
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_protocol.h"
 #include "brave/browser/ai_chat/external_agent_task_registry.h"
+#include "components/prefs/pref_change_registrar.h"
 #include "components/tabs/public/tab_interface.h"
 
 class Profile;
@@ -121,6 +123,11 @@ class BridgeServer {
   void OnActionDone(int connection_id,
                     int request_id,
                     ExternalAgentTaskRegistry::ActionOutcome outcome);
+  void HandleSpaceRead(int connection_id, const Request& request);
+  void OnPageRead(int connection_id,
+                  int request_id,
+                  std::optional<ExternalAgentTaskRegistry::PageRead> page);
+  void HandleSpaceHandover(int connection_id, const Request& request);
   void HandleSpaceSetAction(int connection_id, const Request& request);
   void HandleSpaceStatus(int connection_id, const Request& request);
   void HandleSpaceFinish(int connection_id, const Request& request);
@@ -132,8 +139,11 @@ class BridgeServer {
                        std::string slug,
                        std::string origin,
                        std::string name,
+                       ConsentKind kind,
                        bool allow);
   void OnConsentTimeout(int connection_id, uint64_t generation);
+  // Ends the sessions of any program that is no longer allowed.
+  void OnAllowedClientsChanged();
   // The agent profile for the granted task has loaded (or failed to).
   void OnAgentProfileReady(int connection_id,
                            int request_id,
@@ -182,6 +192,7 @@ class BridgeServer {
 
   raw_ptr<Profile> profile_;
   raw_ptr<ExternalAgentTaskRegistry> registry_;
+  PrefChangeRegistrar pref_change_registrar_;
   std::unique_ptr<BridgeConsentPrompter> prompter_;
   BridgeOptions options_;
   Endpoint endpoint_;

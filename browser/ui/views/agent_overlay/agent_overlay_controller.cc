@@ -159,11 +159,14 @@ void AgentOverlayController::Refresh() {
                     profile_->GetPrefs()->GetBoolean(
                         ai_chat::agent_overlay_prefs::kDotsEnabled));
   if (!resume_refused_timer_.IsRunning()) {
+    const bool needs_user = user_action && !selected->attention.empty();
     view_->SetSpace(selected->name,
                     l10n_util::GetStringUTF16(
-                        user_action ? IDS_AGENT_SPACE_TAKEOVER
-                                    : IDS_AGENT_OVERLAY_AGENT_CONTROL),
-                    selected->action_summary, user_action);
+                        needs_user    ? IDS_AGENT_SPACE_NEEDS_YOU
+                        : user_action ? IDS_AGENT_SPACE_TAKEOVER
+                                      : IDS_AGENT_OVERLAY_AGENT_CONTROL),
+                    needs_user ? selected->attention : selected->action_summary,
+                    user_action);
   }
   view_->SetVisible(true);
   view_->SetBoundsRect(browser_view->GetLocalBounds());

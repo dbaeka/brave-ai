@@ -30,6 +30,7 @@ class ScrollView;
 
 namespace workspaces {
 
+class AgentAccessMenu;
 class AgentSpaceCardView;
 class AgentSpacesContent;
 
@@ -60,6 +61,8 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   int ColumnCountForTesting() const { return columns_; }
   views::View* GetEmptyStateForTesting() const { return empty_state_; }
   views::View* GetCloseButtonForTesting() const;
+  views::View* GetBackButtonForTesting() const { return back_button_; }
+  views::View* GetNewSpaceButtonForTesting() const { return new_space_button_; }
   bool IsClosingForTesting() const { return closing_; }
 
   // views::View:
@@ -79,6 +82,10 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   void Unregister();
   void Refresh();
   void OnActivate(const AgentSpacesModel::Entry& entry);
+  void ShowAccessMenu();
+  void OnBack();
+  void OnNewSpace();
+  void OnNewSpaceDone(bool created);
   void FitToContentArea();
   void UpdateHeader(const std::vector<AgentSpacesModel::Entry>& entries);
 
@@ -86,8 +93,13 @@ class AgentSpacesPane : public views::View, public views::ViewObserver {
   raw_ptr<views::View> browser_view_ = nullptr;
   raw_ptr<views::View> contents_container_ = nullptr;
   raw_ptr<views::FlexLayoutView> header_ = nullptr;
+  raw_ptr<views::Label> note_ = nullptr;
   raw_ptr<views::Label> count_chip_ = nullptr;
   raw_ptr<views::Label> running_chip_ = nullptr;
+  raw_ptr<views::View> back_button_ = nullptr;
+  raw_ptr<views::View> new_space_button_ = nullptr;
+  raw_ptr<views::View> access_button_ = nullptr;
+  std::unique_ptr<AgentAccessMenu> access_menu_;
   raw_ptr<views::View> close_button_ = nullptr;
   raw_ptr<views::ScrollView> scroll_ = nullptr;
   raw_ptr<AgentSpacesContent> content_ = nullptr;

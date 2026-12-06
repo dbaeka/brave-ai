@@ -8,8 +8,14 @@
 #include <optional>
 #include <string>
 
+#include "base/files/file_path.h"
+#include "base/files/file_util.h"
+#include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/thread_pool.h"
+#include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
 #include "brave/components/ai_chat/core/browser/utils.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "brave/components/ai_chat/core/common/features.h"
@@ -68,6 +74,26 @@ void AIChatAgentProfileManager::OnProfileAdded(
 }
 
 void AIChatAgentProfileManager::OnProfileAdded(Profile* profile) {
+#if !BUILDFLAG(IS_ANDROID)
+  // External programs reach AI browsing spaces through the bridge, which the
+  // default AI browsing profile hosts. Once that profile exists, load it in the
+  // background (no window) along with the user's own profile, so the user never
+  // has to be in the AI browsing profile for a program to use it.
+  if (!profile->IsAIChatAgent() && profile->IsRegularProfile() &&
+      features::IsAIChatAgentProfileEnabled()) {
+    const base::FilePath agent_path = profile_manager_->user_data_dir().Append(
+        brave::GetAIChatAgentProfileDirName(std::string()));
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+        base::BindOnce(&base::DirectoryExists, agent_path),
+        base::BindOnce([](bool exists) {
+          if (exists) {
+            GetOrCreateAIChatAgentProfile(std::string(), base::DoNothing());
+          }
+        }));
+    return;
+  }
+#endif
   if (!profile->IsAIChatAgent()) {
     return;
   }

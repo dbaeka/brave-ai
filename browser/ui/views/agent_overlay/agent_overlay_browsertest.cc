@@ -245,6 +245,28 @@ IN_PROC_BROWSER_TEST_F(AgentOverlayBrowserTest, StopForUserHidesOverlay) {
   EXPECT_TRUE(tab().Get());
 }
 
+// When the agent hands the space over, the pill says why and offers the way
+// back; returning clears it.
+IN_PROC_BROWSER_TEST_F(AgentOverlayBrowserTest,
+                       HandoverShowsWhyTheAgentNeedsYou) {
+  CreateTask(u"Login");
+  ASSERT_TRUE(
+      registry()->RequestHandover(owner(), task_id(), u"Log in to the site"));
+  base::RunLoop().RunUntilIdle();
+  ASSERT_TRUE(overlay());
+  EXPECT_TRUE(HasLabel(overlay(), u"Log in to the site"));
+  EXPECT_TRUE(HasLabel(overlay(),
+                       l10n_util::GetStringUTF16(IDS_AGENT_SPACE_NEEDS_YOU)));
+  auto* resume = FindButton(
+      overlay(), l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RETURN_BUTTON));
+  ASSERT_TRUE(resume);
+  Click(resume);
+  base::RunLoop().RunUntilIdle();
+  EXPECT_FALSE(HasLabel(overlay(), u"Log in to the site"));
+  EXPECT_TRUE(HasLabel(
+      overlay(), l10n_util::GetStringUTF16(IDS_AGENT_OVERLAY_AGENT_CONTROL)));
+}
+
 IN_PROC_BROWSER_TEST_F(AgentOverlayBrowserTest, DisabledPrefHidesOverlay) {
   CreateTask(u"First task");
   ASSERT_TRUE(overlay());

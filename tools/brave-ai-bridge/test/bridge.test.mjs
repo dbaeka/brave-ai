@@ -226,6 +226,78 @@ test('run mode offers multi-step API over one connection', async () => {
   } finally { await f.close(); }
 });
 
+test('read sends integer ids and returns the page text and links', async () => {
+  const page = { text: 'Chats\nTrip', links: [{ text: 'Trip', href: 'https://a.test/c/1' }], untrusted: ['text', 'links'] };
+  const f = await fixture(async (req) => (req.method === 'space.read' ? { result: page } : defaultResult(req)));
+  try {
+    const result = await runCli(['read', '--task', '5', '--tab', '9'], { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir });
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), page);
+    assert.deepEqual(f.requests.find((r) => r.method === 'space.read').params, { task_id: 5, tab_id: 9 });
+  } finally { await f.close(); }
+});
+
+test('handover asks the user, and --wait returns once the agent has control again', async () => {
+  let polls = 0;
+  const f = await fixture(async (req) => {
+    if (req.method === 'space.handover') return { result: {} };
+    if (req.method === 'space.status') {
+      polls += 1;
+      return { result: { state: polls < 3 ? 'user' : 'agent', tabs: [7], action: '', attention: polls < 3 ? 'Log in' : '' } };
+    }
+    return defaultResult(req);
+  });
+  try {
+    const result = await runCli(['handover', '--task', '5', '--reason', 'Log in', '--wait', '30'], { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir });
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).state, 'agent');
+    assert.deepEqual(f.requests.find((r) => r.method === 'space.handover').params, { task_id: 5, reason: 'Log in' });
+    assert.ok(polls >= 3, 'it keeps polling while the user has the space');
+    const missing = await runCli(['handover', '--task', '5'], { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir });
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /Missing required flag: --reason/);
+  } finally { await f.close(); }
+});
+
+test('wait stops at the timeout and says so; a stopped task ends the wait too', async () => {
+  const f = await fixture(async (req) => (req.method === 'space.status'
+    ? { result: { state: 'user', tabs: [7], action: '', attention: 'Log in' } }
+    : defaultResult(req)));
+  try {
+    const { client } = await connected(f);
+    const { waitForUser } = await import('../src/wait.mjs');
+    const status = await waitForUser(client, 5, { timeoutMs: 30, intervalMs: 5 });
+    assert.equal(status.timed_out, true);
+    assert.equal(status.state, 'user');
+    client.close();
+  } finally { await f.close(); }
+  const stopped = await fixture(async (req) => (req.method === 'space.status'
+    ? { result: { state: 'stopped', tabs: [], action: '', attention: '' } }
+    : defaultResult(req)));
+  try {
+    const { client } = await connected(stopped);
+    const { waitForUser } = await import('../src/wait.mjs');
+    assert.equal((await waitForUser(client, 5, { timeoutMs: 5000 })).state, 'stopped');
+    client.close();
+  } finally { await stopped.close(); }
+});
+
+test('run mode can read, hand over, wait and attach to an existing space', async () => {
+  const f = await fixture(async (req) => {
+    if (req.method === 'space.read') return { result: { text: 'Hi', links: [], untrusted: ['text', 'links'] } };
+    if (req.method === 'space.handover') return { result: {} };
+    return defaultResult(req);
+  });
+  try {
+    const { client } = await connected(f);
+    const value = await runScript("const space = brave.attach(5); await space.handover('Log in'); const back = await space.waitForUser({timeoutMs: 1000, intervalMs: 1}); return {back, page: await space.read(7)};", client);
+    assert.equal(value.back.state, 'agent');
+    assert.equal(value.page.text, 'Hi');
+    assert.deepEqual(f.requests.find((r) => r.method === 'space.read').params, { task_id: 5, tab_id: 7 });
+    client.close();
+  } finally { await f.close(); }
+});
+
 test('session store persists only restrictive session/client data', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'brave-ai-store-'));
   const store = new SessionStore({ directory: dir });

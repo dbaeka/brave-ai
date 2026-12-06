@@ -74,7 +74,8 @@ void WorkspacesBubbleView::RebuildAgentSpaces() {
   const auto entries = agent_model_->GetEntries();
   // The section is for windows where agents are at work, and for the agent
   // browsing windows themselves, where it explains the empty state.
-  const bool show = !entries.empty() || profile_->IsAIChatAgent();
+  // Always: the user can make a space of their own from any window.
+  const bool show = true;
   agent_container_->SetVisible(show);
   if (show) {
     agent_container_->SetLayoutManager(std::make_unique<views::BoxLayout>(
@@ -96,10 +97,32 @@ void WorkspacesBubbleView::RebuildAgentSpaces() {
         heading->font_list().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
     heading->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 10, 0, 0));
     header_layout->SetFlexForView(heading, 1);
-    auto* overview = header->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&WorkspacesBubbleView::OnAgentOverview,
+    // The actions sit on a row of their own: the menu is narrow.
+    auto* actions =
+        agent_container_->AddChildView(std::make_unique<views::View>());
+    auto* actions_layout =
+        actions->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+    actions_layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    BrowserWindowInterface* current = AnchorBrowser(GetAnchorView());
+    if (current && workspaces::AgentSpacesModel::CanGoBack(current)) {
+      auto* back = actions->AddChildView(std::make_unique<views::MdTextButton>(
+          base::BindRepeating(&WorkspacesBubbleView::OnAgentBack,
+                              weak_factory_.GetWeakPtr()),
+          l10n_util::GetStringUTF16(IDS_AGENT_BACK_TO_WINDOW)));
+      back->SetStyle(ui::ButtonStyle::kText);
+    }
+    auto* create = actions->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&WorkspacesBubbleView::OnAgentNewSpace,
                             weak_factory_.GetWeakPtr()),
-        l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_BUTTON)));
+        l10n_util::GetStringUTF16(IDS_AGENT_NEW_SPACE_BUTTON)));
+    create->SetStyle(ui::ButtonStyle::kText);
+    auto* overview =
+        actions->AddChildView(std::make_unique<views::MdTextButton>(
+            base::BindRepeating(&WorkspacesBubbleView::OnAgentOverview,
+                                weak_factory_.GetWeakPtr()),
+            l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_BUTTON)));
     overview->SetStyle(ui::ButtonStyle::kText);
 
     if (entries.empty()) {
@@ -150,7 +173,14 @@ WorkspacesBubbleView::WorkspacesBubbleView(
   SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
   SetShowCloseButton(false);
   set_margins(gfx::Insets());
-  set_fixed_width(263);
+  int width = 263;
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
+    // Room for a space's name, what it is doing and its buttons.
+    width = 340;
+  }
+#endif
+  set_fixed_width(width);
   set_internal_name(kWidgetName);
 
   auto contents = std::make_unique<views::View>();
@@ -242,6 +272,22 @@ WorkspacesBubbleView::WorkspacesBubbleView(
 }
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+void WorkspacesBubbleView::OnAgentBack() {
+  BrowserWindowInterface* browser = AnchorBrowser(GetAnchorView());
+  if (browser && workspaces::AgentSpacesModel::GoBack(browser)) {
+    GetWidget()->Close();
+  }
+}
+
+void WorkspacesBubbleView::OnAgentNewSpace() {
+  BrowserWindowInterface* browser = AnchorBrowser(GetAnchorView());
+  if (!browser) {
+    return;
+  }
+  workspaces::AgentSpacesModel::CreateUserSpace(browser, base::DoNothing());
+  GetWidget()->Close();
+}
+
 void WorkspacesBubbleView::OnAgentOverview() {
   BrowserWindowInterface* browser = AnchorBrowser(GetAnchorView());
   if (!browser || !workspaces::AgentSpacesPane::Show(browser)) {

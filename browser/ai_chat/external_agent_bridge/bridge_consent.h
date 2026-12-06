@@ -15,8 +15,19 @@ class Profile;
 
 namespace ai_chat::external_agent_bridge {
 
+// What the user is being asked.
+enum class ConsentKind {
+  // Whether the external program may open spaces at all. Allowing it is
+  // remembered for the program, not the site, until the user revokes it.
+  kApp,
+  // The program is already allowed, but the user asked to be asked every time
+  // for this site: allows this one space only.
+  kSite,
+};
+
 // Asks the user whether an external client may control a task on an origin.
-// The only way a task is ever created: there is no auto-approval.
+// Nothing is ever approved without the user having said yes at least once for
+// the program, and always for sites they marked "always ask".
 class BridgeConsentPrompter {
  public:
   using Callback = base::OnceCallback<void(bool allow)>;
@@ -30,6 +41,7 @@ class BridgeConsentPrompter {
   // `profile_label` names the isolated AI browsing profile the space will open
   // in, so the user sees which session the client is asking for.
   virtual base::OnceClosure Prompt(Profile* profile,
+                                   ConsentKind kind,
                                    std::string client_name,
                                    std::string origin,
                                    std::string task_name,

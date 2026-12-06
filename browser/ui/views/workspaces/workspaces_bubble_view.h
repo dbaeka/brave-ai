@@ -54,6 +54,8 @@ class WorkspacesBubbleView : public views::BubbleDialogDelegate {
   void RebuildAgentSpaces();
   void ScheduleAgentSpacesRefresh();
   void OnAgentOverview();
+  void OnAgentBack();
+  void OnAgentNewSpace();
 #endif
 
   const raw_ptr<Profile> profile_;

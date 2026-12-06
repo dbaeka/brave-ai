@@ -17,6 +17,7 @@
 #include "base/memory/ptr_util.h"
 #include "base/no_destructor.h"
 #include "base/task/sequenced_task_runner.h"
+#include "brave/browser/ui/views/workspaces/agent_access_menu.h"
 #include "brave/browser/ui/views/workspaces/agent_space_card_view.h"
 #include "brave/components/vector_icons/vector_icons.h"
 #include "brave/ui/color/nala/nala_color_id.h"
@@ -26,6 +27,7 @@
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
+#include "ui/base/ui_base_types.h"
 #include "ui/compositor/layer.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
@@ -35,6 +37,7 @@
 #include "ui/views/border.h"
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/image_button_factory.h"
+#include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/image_view.h"
@@ -214,9 +217,11 @@ class AgentSpacesContent : public views::View {
         if (apply) {
           const int column = static_cast<int>(i) % columns_;
           const int row = static_cast<int>(i) / columns_;
-          section.cards[i]->SetBounds(kMargin + column * (cell_width + kGap),
-                                      y + row * (card_height + kGap),
-                                      cell_width, card_height);
+          // Mirrored in right-to-left locales, so the grid reads the same way
+          // as the text.
+          section.cards[i]->SetBoundsRect(GetMirroredRect(gfx::Rect(
+              kMargin + column * (cell_width + kGap),
+              y + row * (card_height + kGap), cell_width, card_height)));
         }
       }
       const int rows =
@@ -317,6 +322,25 @@ void AgentSpacesPane::Build() {
       views::kFlexBehaviorKey,
       views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
                                views::MaximumFlexSizeRule::kUnbounded));
+  auto back = std::make_unique<views::MdTextButton>(
+      base::BindRepeating(&AgentSpacesPane::OnBack, base::Unretained(this)),
+      l10n_util::GetStringUTF16(IDS_AGENT_BACK_TO_WINDOW));
+  back->SetStyle(ui::ButtonStyle::kText);
+  back->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, 0, 8));
+  back_button_ = header->AddChildView(std::move(back));
+  auto create = std::make_unique<views::MdTextButton>(
+      base::BindRepeating(&AgentSpacesPane::OnNewSpace, base::Unretained(this)),
+      l10n_util::GetStringUTF16(IDS_AGENT_NEW_SPACE_BUTTON));
+  create->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, 0, 8));
+  new_space_button_ = header->AddChildView(std::move(create));
+  auto access = std::make_unique<views::MdTextButton>(
+      base::BindRepeating(&AgentSpacesPane::ShowAccessMenu,
+                          base::Unretained(this)),
+      l10n_util::GetStringUTF16(IDS_AGENT_ACCESS_BUTTON));
+  access->SetStyle(ui::ButtonStyle::kText);
+  access->SetTooltipText(l10n_util::GetStringUTF16(IDS_AGENT_ACCESS_TOOLTIP));
+  access->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 0, 0, 8));
+  access_button_ = header->AddChildView(std::move(access));
   auto close = views::CreateVectorImageButton(
       base::BindRepeating(&AgentSpacesPane::Close, base::Unretained(this)));
   views::SetImageFromVectorIconWithColor(
@@ -328,7 +352,36 @@ void AgentSpacesPane::Build() {
   views::InstallCircleHighlightPathGenerator(close.get());
   close->SetPreferredSize(gfx::Size(32, 32));
   close_button_ = header->AddChildView(std::move(close));
+  // In a narrow pane the header gives way, least important first: the counts,
+  // then Back, Access and New space. The title elides last; the close button
+  // never leaves.
+  const auto snaps = [](int order) {
+    return views::FlexSpecification(
+               views::MinimumFlexSizeRule::kPreferredSnapToZero,
+               views::MaximumFlexSizeRule::kPreferred)
+        .WithOrder(order);
+  };
+  title->SetElideBehavior(gfx::ELIDE_TAIL);
+  title->SetProperty(
+      views::kFlexBehaviorKey,
+      views::FlexSpecification(views::MinimumFlexSizeRule::kScaleToZero,
+                               views::MaximumFlexSizeRule::kPreferred)
+          .WithOrder(1));
+  new_space_button_->SetProperty(views::kFlexBehaviorKey, snaps(2));
+  back_button_->SetProperty(views::kFlexBehaviorKey, snaps(3));
+  access_button_->SetProperty(views::kFlexBehaviorKey, snaps(4));
+  count_chip_->SetProperty(views::kFlexBehaviorKey, snaps(5));
+  running_chip_->SetProperty(views::kFlexBehaviorKey, snaps(6));
   header_ = AddChildView(std::move(header));
+
+  // What a space is, said once where the user decides: it cannot see their
+  // own browsing.
+  note_ = AddChildView(std::make_unique<views::Label>(
+      l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_NOTE)));
+  note_->SetSubpixelRenderingEnabled(false);
+  note_->SetMultiLine(true);
+  note_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+  note_->SetEnabledColor(nala::kColorTextSecondary);
 
   auto scroll = std::make_unique<views::ScrollView>();
   scroll->SetBackgroundColor(std::nullopt);
@@ -378,6 +431,32 @@ void AgentSpacesPane::Refresh() {
   InvalidateLayout();
 }
 
+void AgentSpacesPane::OnBack() {
+  if (AgentSpacesModel::GoBack(browser_)) {
+    Close();
+  }
+}
+
+void AgentSpacesPane::OnNewSpace() {
+  // The new space takes this window's place; the overview goes away with it.
+  AgentSpacesModel::CreateUserSpace(
+      browser_, base::BindOnce(&AgentSpacesPane::OnNewSpaceDone,
+                               weak_factory_.GetWeakPtr()));
+}
+
+void AgentSpacesPane::OnNewSpaceDone(bool created) {
+  // If no space could be made, stay here rather than dismiss the overview
+  // without a word.
+  if (created) {
+    Close();
+  }
+}
+
+void AgentSpacesPane::ShowAccessMenu() {
+  access_menu_ = std::make_unique<AgentAccessMenu>();
+  access_menu_->Run(access_button_);
+}
+
 void AgentSpacesPane::UpdateHeader(
     const std::vector<AgentSpacesModel::Entry>& entries) {
   using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
@@ -394,6 +473,7 @@ void AgentSpacesPane::UpdateHeader(
   running_chip_->SetVisible(any);
   scroll_->SetVisible(any);
   empty_state_->SetVisible(!any);
+  back_button_->SetVisible(AgentSpacesModel::CanGoBack(browser_));
 }
 
 void AgentSpacesPane::OnActivate(const AgentSpacesModel::Entry& entry) {
@@ -438,8 +518,12 @@ void AgentSpacesPane::Layout(PassKey) {
   const int header_height =
       header_->GetPreferredSize(views::SizeBounds(width(), {})).height();
   header_->SetBounds(0, 0, width(), header_height);
-  const gfx::Rect body(0, header_height, width(),
-                       std::max(0, height() - header_height));
+  // Under the header, in line with its title.
+  const int note_width = std::max(0, width() - 2 * kMargin - 4);
+  const int note_height = note_->GetHeightForWidth(note_width);
+  note_->SetBounds(kMargin + 4, header_height, note_width, note_height);
+  const int top = header_height + note_height + 8;
+  const gfx::Rect body(0, top, width(), std::max(0, height() - top));
   scroll_->SetBoundsRect(body);
   empty_state_->SetBoundsRect(body);
   // A scroll view does not size its contents: do it with the width that is

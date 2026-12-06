@@ -7,10 +7,17 @@
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 #include <algorithm>
+#include <optional>
+#include <set>
+#include <string>
 #include <utility>
 
+#include "base/functional/callback_helpers.h"
 #include "base/notreached.h"
+#include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
+#include "brave/browser/ai_chat/external_agent_bridge/bridge_prefs.h"
 #include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
 #include "brave/browser/ui/views/agent_overlay/agent_overlay_prefs.h"
 #include "brave/components/constants/ai_chat_agent_profile.h"
@@ -45,9 +52,16 @@ std::u16string AgentSpacesModel::Entry::StatusText() const {
                  ? l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_AGENT)
                  : space.action_summary;
     case SpaceState::kUserControl:
-      return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_USER);
+      return space.attention.empty()
+                 ? l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_USER)
+                 : l10n_util::GetStringFUTF16(IDS_AGENT_SPACE_STATUS_ATTENTION,
+                                              space.attention);
     case SpaceState::kUserOwned:
-      return l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_STOPPED);
+      // A space the user made has no site and no program: it was never
+      // stopped, it is simply theirs.
+      return l10n_util::GetStringUTF16(space.origin.opaque()
+                                           ? IDS_AGENT_SPACE_STATUS_YOURS
+                                           : IDS_AGENT_SPACE_STATUS_STOPPED);
   }
   NOTREACHED();
 }
@@ -68,6 +82,9 @@ ui::ColorVariant AgentSpacesModel::Entry::StatusColor() const {
   // The profile is gone: the space is about to disappear too.
   if (space.state == SpaceState::kUserOwned || !profile) {
     return nala::kColorIconDisabled;
+  }
+  if (NeedsAttention()) {
+    return nala::kColorSystemfeedbackWarningIcon;
   }
   const int rgb =
       ai_chat::agent_overlay_prefs::GetColors(
@@ -186,6 +203,71 @@ bool AgentSpacesModel::Pause(const Entry& entry) {
   return registry && registry->PauseForUser(entry.space.id);
 }
 
+namespace {
+
+// The default AI browsing profile, which hosts the bridge and keeps who may use
+// it.
+PrefService* HostPrefs() {
+  ProfileManager* manager = g_browser_process->profile_manager();
+  if (!manager) {
+    return nullptr;
+  }
+  for (Profile* profile : manager->GetLoadedProfiles()) {
+    if (!profile->IsOffTheRecord() && profile->IsAIChatAgent() &&
+        brave::GetAIChatAgentProfileSlug(profile->GetPath()) ==
+            std::optional<std::string>("")) {
+      return profile->GetPrefs();
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+// static
+std::vector<std::string> AgentSpacesModel::AllowedClients() {
+  PrefService* prefs = HostPrefs();
+  return prefs ? ai_chat::external_agent_bridge::prefs::GetAllowedClients(prefs)
+               : std::vector<std::string>();
+}
+
+// static
+void AgentSpacesModel::RevokeClient(const std::string& client) {
+  if (PrefService* prefs = HostPrefs()) {
+    ai_chat::external_agent_bridge::prefs::RevokeClient(prefs, client);
+  }
+}
+
+// static
+std::vector<std::string> AgentSpacesModel::AlwaysAskOrigins() {
+  PrefService* prefs = HostPrefs();
+  return prefs
+             ? ai_chat::external_agent_bridge::prefs::GetAlwaysAskOrigins(prefs)
+             : std::vector<std::string>();
+}
+
+// static
+bool AgentSpacesModel::IsAlwaysAsk(const Entry& entry) {
+  PrefService* prefs = HostPrefs();
+  return prefs && ai_chat::external_agent_bridge::prefs::IsAlwaysAsk(
+                      prefs, entry.space.origin.Serialize());
+}
+
+// static
+void AgentSpacesModel::SetAlwaysAsk(const Entry& entry, bool ask) {
+  if (PrefService* prefs = HostPrefs()) {
+    ai_chat::external_agent_bridge::prefs::SetAlwaysAsk(
+        prefs, entry.space.origin.Serialize(), ask);
+  }
+}
+
+// static
+void AgentSpacesModel::StopAskingFor(const std::string& origin) {
+  if (PrefService* prefs = HostPrefs()) {
+    ai_chat::external_agent_bridge::prefs::SetAlwaysAsk(prefs, origin, false);
+  }
+}
+
 // static
 bool AgentSpacesModel::Resume(const Entry& entry) {
   auto* registry = RegistryFor(entry);
@@ -196,6 +278,18 @@ bool AgentSpacesModel::Resume(const Entry& entry) {
 bool AgentSpacesModel::Stop(const Entry& entry) {
   auto* registry = RegistryFor(entry);
   return registry && registry->StopForUser(entry.space.id);
+}
+
+// static
+bool AgentSpacesModel::Close(const Entry& entry) {
+  auto* registry = RegistryFor(entry);
+  return registry && registry->CloseSpace(entry.space.id);
+}
+
+// static
+bool AgentSpacesModel::Rename(const Entry& entry, std::u16string name) {
+  auto* registry = RegistryFor(entry);
+  return registry && registry->RenameSpace(entry.space.id, std::move(name));
 }
 
 namespace {
@@ -221,9 +315,11 @@ bool AgentSpacesModel::Activate(const Entry& entry,
   if (!browser) {
     return false;
   }
+  const bool swap = from && from != browser && from->GetWindow() &&
+                    from->GetWindow()->IsVisible();
   // Like switching spaces in place: the space takes the frame of the window
-  // the user is in. The window they leave stays open behind it.
-  if (from && from != browser && from->GetWindow()) {
+  // the user is in.
+  if (swap) {
     ui::BaseWindow* source = from->GetWindow();
     ui::BaseWindow* target = browser->GetWindow();
     target->SetBounds(source->GetBounds());
@@ -232,8 +328,96 @@ bool AgentSpacesModel::Activate(const Entry& entry,
     }
   }
   browser->GetTabStripModel()->ActivateTab(tab);
+  // A space's window stays hidden until it is opened.
+  browser->GetWindow()->Show();
   browser->GetWindow()->Activate();
+  if (swap) {
+    // One window at a time: the user's own is put away while the space is up,
+    // and comes back with "Back to my window", when the agent gets control
+    // back, or when the space closes.
+    if (auto* registry = RegistryFor(entry)) {
+      registry->SetUserWindow(entry.space.id, from);
+    }
+    from->GetWindow()->Hide();
+  }
   return true;
+}
+
+// static
+bool AgentSpacesModel::CanGoBack(BrowserWindowInterface* current) {
+  AgentSpacesModel model{base::DoNothing()};
+  for (const Entry& entry : model.GetEntries()) {
+    auto* registry = RegistryFor(entry);
+    if (registry && registry->GetSpaceWindow(entry.space.id) == current &&
+        registry->HasUserWindow(entry.space.id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// static
+bool AgentSpacesModel::GoBack(BrowserWindowInterface* current) {
+  AgentSpacesModel model{base::DoNothing()};
+  for (const Entry& entry : model.GetEntries()) {
+    auto* registry = RegistryFor(entry);
+    if (registry && registry->GetSpaceWindow(entry.space.id) == current &&
+        registry->RestoreUserWindow(entry.space.id)) {
+      // The space goes on in the background.
+      current->GetWindow()->Hide();
+      return true;
+    }
+  }
+  return false;
+}
+
+// static
+void AgentSpacesModel::CreateUserSpace(BrowserWindowInterface* from,
+                                       base::OnceCallback<void(bool)> done) {
+  auto create = [](base::WeakPtr<BrowserWindowInterface> from,
+                   base::OnceCallback<void(bool)> done, Profile* profile) {
+    auto* registry =
+        profile
+            ? ai_chat::ExternalAgentTaskRegistryFactory::GetForProfile(profile)
+            : nullptr;
+    bool created = false;
+    if (registry) {
+      // The first "Space N" no space of this profile has taken.
+      std::set<std::u16string> names;
+      for (const auto& space : registry->GetSpaces()) {
+        names.insert(space.name);
+      }
+      std::u16string name;
+      for (size_t number = 1; name.empty() || names.contains(name); ++number) {
+        name = l10n_util::GetStringFUTF16(IDS_AGENT_SPACE_NEW_NAME,
+                                          base::NumberToString16(number));
+      }
+      const actor::TaskId id = registry->CreateUserSpace(name);
+      created = !id.is_null();
+      BrowserWindowInterface* space_window =
+          id.is_null() ? nullptr : registry->GetSpaceWindow(id);
+      if (space_window && from && from.get() != space_window &&
+          from->GetWindow() && from->GetWindow()->IsVisible()) {
+        // Take the place of the window the user is in, like opening a space.
+        space_window->GetWindow()->SetBounds(from->GetWindow()->GetBounds());
+        if (from->GetWindow()->IsMaximized()) {
+          space_window->GetWindow()->Maximize();
+        }
+        space_window->GetWindow()->Activate();
+        registry->SetUserWindow(id, from.get());
+        from->GetWindow()->Hide();
+      }
+    }
+    if (done) {
+      std::move(done).Run(created);
+    }
+  };
+  ai_chat::GetOrCreateAIChatAgentProfile(
+      std::string(),
+      base::BindOnce(
+          create,
+          from ? from->GetWeakPtr() : base::WeakPtr<BrowserWindowInterface>(),
+          std::move(done)));
 }
 
 // static

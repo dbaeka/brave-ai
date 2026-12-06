@@ -30,6 +30,7 @@
 #include "brave/browser/ui/views/tabs/vertical_tab_utils.h"
 #include "brave/browser/ui/views/toolbar/bookmark_button.h"
 #include "brave/browser/ui/views/toolbar/side_panel_button.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_badge.h"
 #include "brave/browser/ui/views/workspaces/workspaces_bubble_controller.h"
 #include "brave/browser/workspaces/features.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
@@ -800,8 +801,9 @@ void BraveToolbarView::OnVerticalTabTogglePressed() {
 void BraveToolbarView::CreateWorkspaceButtonIfNeeded() {
   bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-  show_spaces |= browser_->GetProfile()->IsAIChatAgent() &&
-                 ai_chat::features::IsAIChatAgentProfileEnabled();
+  // AI spaces are reached from whichever profile window the user is in, so the
+  // Spaces button is in every normal window while the feature is on.
+  show_spaces |= ai_chat::features::IsAIChatAgentProfileEnabled();
 #endif
   if (!show_spaces ||
       browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL ||
@@ -823,6 +825,12 @@ void BraveToolbarView::CreateWorkspaceButtonIfNeeded() {
       l10n_util::GetStringUTF16(IDS_ACCNAME_WORKSPACES_BUTTON));
   workspaces_button_->SetVisible(
       VerticalTabController::From(browser_)->ShouldShowBraveVerticalTabs());
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
+    // The button turns into the number of running AI spaces.
+    workspaces::AgentSpacesBadge::AttachTo(workspaces_button_);
+  }
+#endif
 }
 
 void BraveToolbarView::OnWorkspacesButtonPressed() {

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { BridgeClient, BridgeError, discoverEndpoint } from '../src/client.mjs';
 import { SessionStore } from '../src/session-store.mjs';
 import { runScript } from '../src/run.mjs';
+import { waitForUser } from '../src/wait.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const packageInfo = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
@@ -48,7 +49,7 @@ async function createConnectedClient() {
 
 async function main(args) {
   const command = args.shift();
-  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|navigate|move|click|action|status|finish|session|run|skill|version>');
+  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|read|navigate|move|click|action|handover|wait|status|finish|session|run|skill|version>');
   if (command === 'skill') {
     if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
     process.stdout.write(await fs.readFile(path.join(root, 'guide/GUIDE.md'), 'utf8'));
@@ -90,8 +91,14 @@ async function main(args) {
     operation = args.shift();
     if (operation !== 'create') throw new Error(`Unknown tab command: ${operation ?? ''}`);
     parsed = integers(flags(args, ['task']), ['task']);
-  } else if (command === 'observe' || command === 'status' || command === 'finish') {
-    parsed = integers(flags(args, command === 'observe' ? ['task', 'tab'] : ['task']), ['task', 'tab']);
+  } else if (command === 'observe' || command === 'read' || command === 'status' || command === 'finish') {
+    parsed = integers(flags(args, command === 'observe' || command === 'read' ? ['task', 'tab'] : ['task']), ['task', 'tab']);
+  } else if (command === 'handover') {
+    // --wait SECONDS keeps the connection open until the user hands the space
+    // back (or the time is up).
+    parsed = integers(flags(args, ['task', 'reason', 'wait'], ['task', 'reason']), ['task', 'wait']);
+  } else if (command === 'wait') {
+    parsed = integers(flags(args, ['task', 'timeout'], ['task']), ['task', 'timeout']);
   } else if (command === 'action') parsed = integers(flags(args, ['task', 'summary']), ['task']);
   else if (command === 'navigate') parsed = integers(flags(args, ['task', 'tab', 'url']), ['task', 'tab']);
   else if (command === 'move' || command === 'click') parsed = integers(flags(args, ['task', 'tab', 'x', 'y']), ['task', 'tab', 'x', 'y']);
@@ -106,9 +113,15 @@ async function main(args) {
     if (command === 'hello') result = hello;
     else if (command === 'space') result = await client.call('space.create', parsed, { timeout: 70_000 });
     else if (command === 'tab') result = await client.call('space.createTab', { task_id: parsed.task });
-    else if (command === 'observe' || command === 'status' || command === 'finish') {
-      const method = { observe: 'space.observe', status: 'space.status', finish: 'space.finish' }[command];
-      result = await client.call(method, command === 'observe' ? { task_id: parsed.task, tab_id: parsed.tab } : { task_id: parsed.task });
+    else if (command === 'observe' || command === 'read' || command === 'status' || command === 'finish') {
+      const method = { observe: 'space.observe', read: 'space.read', status: 'space.status', finish: 'space.finish' }[command];
+      const tabbed = command === 'observe' || command === 'read';
+      result = await client.call(method, tabbed ? { task_id: parsed.task, tab_id: parsed.tab } : { task_id: parsed.task }, { timeout: 60_000 });
+    } else if (command === 'handover') {
+      result = await client.call('space.handover', { task_id: parsed.task, reason: parsed.reason });
+      if (parsed.wait) result = await waitForUser(client, parsed.task, { timeoutMs: parsed.wait * 1000 });
+    } else if (command === 'wait') {
+      result = await waitForUser(client, parsed.task, { timeoutMs: (parsed.timeout ?? 600) * 1000 });
     } else if (command === 'action') result = await client.call('space.setAction', { task_id: parsed.task, summary: parsed.summary });
     else if (command === 'navigate') result = await client.call('space.navigate', { task_id: parsed.task, tab_id: parsed.tab, url: parsed.url }, { timeout: 60_000 });
     else if (command === 'move' || command === 'click') {

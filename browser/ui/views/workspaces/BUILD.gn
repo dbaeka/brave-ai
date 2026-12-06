@@ -9,16 +9,22 @@ source_set("workspaces") {
   sources = [
     "save_workspace_dialog.cc",
     "save_workspace_dialog.h",
+    "agent_access_menu.cc",
+    "agent_access_menu.h",
     "agent_space_card_view.cc",
     "agent_space_card_view.h",
     "agent_space_context_menu.cc",
     "agent_space_context_menu.h",
     "agent_space_indicator.cc",
     "agent_space_indicator.h",
+    "agent_spaces_badge.cc",
+    "agent_spaces_badge.h",
     "agent_space_menu_row.cc",
     "agent_space_menu_row.h",
     "agent_space_preview.cc",
     "agent_space_preview.h",
+    "agent_space_dialogs.cc",
+    "agent_space_dialogs.h",
     "agent_spaces_model.cc",
     "agent_spaces_model.h",
     "agent_spaces_pane.cc",
@@ -35,9 +41,11 @@ source_set("workspaces") {
   # private. The controller is the entry point used by the tab strip region
   # views; the bubble and row views are referenced by browser tests.
   public = [
+    "agent_access_menu.h",
     "agent_space_card_view.h",
     "agent_space_context_menu.h",
     "agent_space_indicator.h",
+    "agent_spaces_badge.h",
     "agent_space_menu_row.h",
     "agent_spaces_model.h",
     "agent_spaces_pane.h",
@@ -64,6 +72,8 @@ source_set("workspaces") {
 
   if (enable_brave_ai_chat_agent_profile) {
     deps += [
+      "//brave/browser/ai_chat:ai_chat_agent_profile",
+      "//brave/browser/ai_chat:external_agent_bridge",
       "//brave/browser/ai_chat:external_agent_task_registry",
       "//brave/browser/ui/views/agent_overlay:prefs",
       "//brave/components/ai_chat/core/common",
@@ -107,6 +117,7 @@ source_set("browser_tests") {
     "//content/test:test_support",
     "//testing/gtest",
     "//ui/base",
+    "//ui/snapshot",
     "//ui/views",
     "//ui/views:test_support",
   ]

@@ -169,6 +169,44 @@ std::string SanitizeUntrustedText(std::string_view text, size_t max_units) {
   return base::UTF16ToUTF8(collapsed);
 }
 
+std::string SanitizeUntrustedPageText(std::string_view text, size_t max_units) {
+  // Line structure is kept (it carries meaning on a page); every line is
+  // cleaned like any other untrusted text, and runs of blank lines collapse.
+  std::string out;
+  bool previous_blank = true;
+  size_t start = 0;
+  while (start <= text.size() && out.size() < max_units * 4) {
+    size_t end = text.find('\n', start);
+    if (end == std::string_view::npos) {
+      end = text.size();
+    }
+    const std::string line =
+        SanitizeUntrustedText(text.substr(start, end - start), max_units);
+    if (!line.empty()) {
+      if (!out.empty()) {
+        out.push_back('\n');
+      }
+      out.append(line);
+      previous_blank = false;
+    } else if (!previous_blank) {
+      out.push_back('\n');
+      previous_blank = true;
+    }
+    start = end + 1;
+  }
+  // Cap on UTF-16 units like the single-line form does.
+  std::u16string utf16 = base::UTF8ToUTF16(out);
+  if (utf16.size() > max_units) {
+    utf16.resize(max_units);
+    if (!utf16.empty() && U16_IS_LEAD(utf16.back())) {
+      utf16.pop_back();
+    }
+  }
+  std::u16string trimmed;
+  base::TrimWhitespace(utf16, base::TRIM_ALL, &trimmed);
+  return base::UTF16ToUTF8(trimmed);
+}
+
 bool IsValidTaskName(const std::string& value) {
   // Shown in the consent dialog and in trusted browser UI, so it must be short
   // plain text that cannot be disguised or made to read as something else.
@@ -193,7 +231,8 @@ bool IsKnownMethod(const std::string& value) {
          value == "space.observe" || value == "space.setAction" ||
          value == "space.status" || value == "space.finish" ||
          value == "space.navigate" || value == "space.moveMouse" ||
-         value == "space.click";
+         value == "space.click" || value == "space.handover" ||
+         value == "space.read";
 }
 
 bool IsValidSessionId(const std::string& value) {

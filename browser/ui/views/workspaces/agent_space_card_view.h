@@ -91,6 +91,8 @@ class AgentSpaceCardView : public views::View,
   void OnBlur() override;
   void AddedToWidget() override;
   void RemovedFromWidget() override;
+  bool GetNeedsNotificationWhenVisibleBoundsChange() const override;
+  void OnVisibleBoundsChanged() override;
 
   // views::ContextMenuController:
   void ShowContextMenuForViewImpl(
@@ -107,9 +109,13 @@ class AgentSpaceCardView : public views::View,
   void SetHovered(bool hovered);
   void UpdateControlsVisibility();
   void StartPreview();
+  // Starts, keeps or stops the live preview depending on whether the card is
+  // scrolled into view.
+  void UpdatePreview(bool restart);
   void OnPreviewImage(const gfx::ImageSkia& image);
   void OnControl();
   void OnStop();
+  void OnClose();
   void ClearRefusal();
 
   Entry entry_;

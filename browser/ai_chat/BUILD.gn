@@ -310,7 +310,6 @@ if (enable_brave_ai_chat_agent_profile) {
       "//content/public/browser",
       "//mojo/public/cpp/bindings",
       "//ui/base",
-      "//ui/views",
     ]
   }
 

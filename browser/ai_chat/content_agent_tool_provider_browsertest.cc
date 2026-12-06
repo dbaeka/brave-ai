@@ -494,12 +494,20 @@ IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
   EXPECT_FALSE(registry.ResumeFromUser(second_task));
   EXPECT_FALSE(registry.StopForUser(second_task));
   registry.Disconnect(second_owner);
+  // Both spaces stay up, now the user's: the one whose program disconnected
+  // and the one the user stopped.
   spaces = registry.GetSpaces();
-  ASSERT_EQ(spaces.size(), 1u);
-  EXPECT_EQ(spaces[0].name, u"second");
-  EXPECT_EQ(spaces[0].state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
-  ASSERT_EQ(spaces[0].tabs.size(), 1u);
-  EXPECT_EQ(spaces[0].tabs[0], second_tab);
+  ASSERT_EQ(spaces.size(), 2u);
+  const ExternalAgentTaskRegistry::Space* second = nullptr;
+  for (const auto& space : spaces) {
+    EXPECT_EQ(space.state, ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+    if (space.name == u"second") {
+      second = &space;
+    }
+  }
+  ASSERT_TRUE(second);
+  ASSERT_EQ(second->tabs.size(), 1u);
+  EXPECT_EQ(second->tabs[0], second_tab);
 }
 
 IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,

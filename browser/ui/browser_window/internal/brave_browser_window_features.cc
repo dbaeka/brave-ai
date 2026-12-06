@@ -236,8 +236,9 @@ void BraveBrowserWindowFeatures::InitPostWindowConstruction() {
 
   bool show_spaces = base::FeatureList::IsEnabled(features::kWorkspaces);
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-  show_spaces |= browser_->GetProfile()->IsAIChatAgent() &&
-                 ai_chat::features::IsAIChatAgentProfileEnabled();
+  // The Spaces button (and its menu) is in every normal window while the AI
+  // browsing feature is on, whichever profile the user is in.
+  show_spaces |= ai_chat::features::IsAIChatAgentProfileEnabled();
 #endif
   if (show_spaces &&
       browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL) {

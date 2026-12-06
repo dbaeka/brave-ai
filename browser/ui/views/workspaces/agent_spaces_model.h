@@ -43,6 +43,8 @@ class AgentSpacesModel : public ProfileManagerObserver {
     // "AI browsing" for the default profile, else the slug.
     std::u16string ProfileLabel() const;
     bool IsDefaultProfile() const { return slug.empty(); }
+    // The agent handed the space to the user and is waiting for them.
+    bool NeedsAttention() const { return !space.attention.empty(); }
     // What is happening: the action the program reports while it works, else
     // the generic status.
     std::u16string StatusText() const;
@@ -68,6 +70,9 @@ class AgentSpacesModel : public ProfileManagerObserver {
   static bool Pause(const Entry& entry);
   static bool Resume(const Entry& entry);
   static bool Stop(const Entry& entry);
+  // Ends the space and closes its window; the user's own window comes back.
+  static bool Close(const Entry& entry);
+  static bool Rename(const Entry& entry, std::u16string name);
   // Opens the space like switching spaces in place: its window takes the
   // frame (and maximised state) of `from`, the window the user is in, and comes
   // to the front; the window left behind stays open. With no `from` the window
@@ -77,6 +82,32 @@ class AgentSpacesModel : public ProfileManagerObserver {
   // place.
   static bool OpenInNewWindow(const Entry& entry, BrowserWindowInterface* from);
   static constexpr int kNewWindowOffset = 40;
+
+  // Opening a space puts the user's own window away; this is the way back to
+  // it. CanGoBack: `current` is a space's window that replaced one. GoBack
+  // shows that window again and puts `current` away (the space goes on in the
+  // background).
+  static bool CanGoBack(BrowserWindowInterface* current);
+  static bool GoBack(BrowserWindowInterface* current);
+
+  // Makes a space of the user's own in the default AI browsing profile, like
+  // the "+" space in Ego: a new window, taking the place of `from`. `done`
+  // runs when it is up, with false if it could not be made.
+  static void CreateUserSpace(BrowserWindowInterface* from,
+                              base::OnceCallback<void(bool)> done);
+
+  // Who may use AI browsing. Access belongs to external programs, not sites:
+  // an allowed program opens spaces without asking, except on sites the user
+  // marked "ask every time". These read and change that, in the default AI
+  // browsing profile that hosts the bridge; they do nothing when it is not
+  // loaded.
+  static std::vector<std::string> AllowedClients();
+  // Also ends the program's running spaces.
+  static void RevokeClient(const std::string& client);
+  static std::vector<std::string> AlwaysAskOrigins();
+  static bool IsAlwaysAsk(const Entry& entry);
+  static void SetAlwaysAsk(const Entry& entry, bool ask);
+  static void StopAskingFor(const std::string& origin);
 
   // ProfileManagerObserver:
   void OnProfileAdded(Profile* profile) override;

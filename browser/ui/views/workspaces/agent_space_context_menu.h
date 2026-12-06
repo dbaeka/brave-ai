@@ -35,7 +35,7 @@ namespace workspaces {
 // window of its own.
 class AgentSpaceContextMenu : public ui::SimpleMenuModel::Delegate {
  public:
-  enum Command { kOpen = 1, kOpenInNewWindow };
+  enum Command { kOpen = 1, kOpenInNewWindow, kRename, kClose, kAlwaysAsk };
 
   // `from` is the window the user is in: "Open" puts the space in its place,
   // "Open in new window" next to it. `on_opened` runs after the space opened.
@@ -55,6 +55,7 @@ class AgentSpaceContextMenu : public ui::SimpleMenuModel::Delegate {
 
   // ui::SimpleMenuModel::Delegate:
   void ExecuteCommand(int command_id, int event_flags) override;
+  bool IsCommandIdChecked(int command_id) const override;
 
  private:
   AgentSpacesModel::Entry entry_;

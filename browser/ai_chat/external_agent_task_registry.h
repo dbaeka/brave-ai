@@ -7,6 +7,7 @@
 #define BRAVE_BROWSER_AI_CHAT_EXTERNAL_AGENT_TASK_REGISTRY_H_
 
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -62,6 +63,9 @@ class ExternalAgentTaskRegistry : public KeyedService {
     std::u16string action_summary;
     // The external program that drives the space; empty for none.
     std::u16string client_label;
+    // Non-empty while the agent has handed the space to the user and is
+    // waiting for them (for example to log in): why, in the agent's words.
+    std::u16string attention;
   };
 
   // The origin must come from an explicit browser-side user grant.
@@ -108,9 +112,35 @@ class ExternalAgentTaskRegistry : public KeyedService {
              int x,
              int y,
              ActionCallback callback);
+  // What a page shows: its visible text and its links. Both were written by
+  // the website; callers must treat them as untrusted data.
+  struct PageRead {
+    struct Link {
+      std::string text;
+      std::string href;
+    };
+    std::string text;
+    std::vector<Link> links;
+  };
+  // Reads the tab's text and links. Needs the owner, a tab of that task,
+  // agent control, and the tab showing the granted origin. The callback gets
+  // nullopt when any of that fails (also if the page cannot be read).
+  void ReadPage(const base::UnguessableToken& owner,
+                actor::TaskId task_id,
+                tabs::TabHandle tab,
+                base::OnceCallback<void(std::optional<PageRead>)> callback);
+  // Hands the space to the user and marks that the agent is waiting for them
+  // ("needs attention"), with `reason` shown in the browser. The user hands it
+  // back with the Return button. Rejected unless the agent is in control.
+  static constexpr size_t kMaxAttentionLength = 120;
+  bool RequestHandover(const base::UnguessableToken& owner,
+                       actor::TaskId task_id,
+                       std::u16string reason);
+  // Ends every task of the owner. Their spaces stay up as the user's own until
+  // the user closes them.
   void Disconnect(const base::UnguessableToken& owner);
-  // Ends one of the owner's tasks and removes its space; the tabs stay open as
-  // ordinary tabs. False if the task isn't owned by `owner`.
+  // Ends one of the owner's tasks. The space stays up as the user's own, with
+  // its tabs, until they close it. False if the task isn't owned by `owner`.
   bool FinishTask(const base::UnguessableToken& owner, actor::TaskId task_id);
   // Lets the owning client label its current action (at most
   // kMaxActionSummaryLength characters). Rejected for other owners.
@@ -119,10 +149,33 @@ class ExternalAgentTaskRegistry : public KeyedService {
                         actor::TaskId task_id,
                         std::u16string summary);
 
+  // A space the user makes themselves, like the "+" space in Ego: a window of
+  // its own in this AI browsing profile, shown at once, with no agent. Returns
+  // null if the window could not be opened.
+  actor::TaskId CreateUserSpace(std::u16string name);
+
+  // Trusted browser UI only. Opening a space swaps it in for the window the
+  // user was in, so they see one window at a time: `user_window` is hidden
+  // while the space is up and comes back when control returns to the agent,
+  // when the space is stopped or closed, or on RestoreUserWindow().
+  void SetUserWindow(actor::TaskId task_id,
+                     BrowserWindowInterface* user_window);
+  bool HasUserWindow(actor::TaskId task_id) const;
+  // Shows the window the space replaced. False if there is none.
+  bool RestoreUserWindow(actor::TaskId task_id);
+  // The window holding the space's tabs, if any is still open.
+  BrowserWindowInterface* GetSpaceWindow(actor::TaskId task_id) const;
+
   // Called only by trusted browser UI, never by an agent request.
   bool PauseForUser(actor::TaskId task_id);
   bool ResumeFromUser(actor::TaskId task_id);
   bool StopForUser(actor::TaskId task_id);
+  // Ends the space for good: stops the agent if one is driving it, brings back
+  // the user's window and closes the space's window with its tabs.
+  bool CloseSpace(actor::TaskId task_id);
+  static constexpr size_t kMaxSpaceNameLength = 80;
+  // Renames the space; `name` is trimmed and must not be empty.
+  bool RenameSpace(actor::TaskId task_id, std::u16string name);
 
  private:
   struct Task {
@@ -133,11 +186,18 @@ class ExternalAgentTaskRegistry : public KeyedService {
     unsigned int control_epoch = 0;
     std::u16string action_summary;
     std::u16string client_label;
+    std::u16string attention;
+    // The window the user was in when they opened this space (hidden while the
+    // space is up), and the subscription that brings it back if the space's
+    // window closes.
+    base::WeakPtr<BrowserWindowInterface> user_window;
+    base::CallbackListSubscription space_window_closed;
   };
 
-  // Puts `window` behind every other browser window, so a space opened in the
-  // background never covers the window the user is in.
-  static void StackBehindAll(BrowserWindowInterface* window);
+  void OnSpaceWindowClosed(actor::TaskId task_id);
+  // Takes the agent out of the space and leaves it to the user, or drops the
+  // record if there is no window left to keep.
+  void ReleaseToUser(actor::TaskId task_id);
   // The window holding the space's tabs, if any is still open.
   BrowserWindowInterface* SpaceWindow(actor::TaskId task_id) const;
   actor::ActorTask* GetOwnedActiveTask(const base::UnguessableToken& owner,

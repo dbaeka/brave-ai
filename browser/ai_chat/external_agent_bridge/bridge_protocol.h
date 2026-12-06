@@ -19,6 +19,12 @@ inline constexpr size_t kMaxRequestDepth = 8;
 inline constexpr size_t kMaxTaskNameUnits = 80;
 // Page text returned to the client is capped.
 inline constexpr size_t kMaxPageTitleUnits = 200;
+// A response must fit one 64 KiB frame: 12000 UTF-16 units are at most 36000
+// bytes of text, and the links share a further 20000 bytes.
+inline constexpr size_t kMaxPageTextUnits = 12000;
+inline constexpr size_t kMaxPageLinkBytes = 20000;
+inline constexpr size_t kMaxPageLinks = 100;
+inline constexpr size_t kMaxLinkTextUnits = 120;
 
 enum class ErrorCode {
   kBadRequest,
@@ -67,6 +73,9 @@ bool IsSafeDisplayText(std::u16string_view text);
 // result is at most `max_units` UTF-16 units. This does not make the text
 // trustworthy; the protocol marks such fields as untrusted for the client.
 std::string SanitizeUntrustedText(std::string_view text, size_t max_units);
+// Like SanitizeUntrustedText, but keeps the page's line breaks. For text read
+// from a page.
+std::string SanitizeUntrustedPageText(std::string_view text, size_t max_units);
 bool IsValidOrigin(const std::string& value);
 bool IsValidSessionId(const std::string& value);
 bool IsKnownMethod(const std::string& value);

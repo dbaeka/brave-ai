@@ -992,8 +992,14 @@
   </message>
   <message name="IDS_AGENT_OVERVIEW_COUNT" desc="Header of the agent spaces overview showing how many spaces exist">
     {COUNT, plural,
-      =1 {1 Space}
-      other {# Spaces}}
+      =1 {1 space}
+      other {# spaces}}
+  </message>
+  <message name="IDS_AGENT_ACCESS_TOOLTIP" desc="Tooltip of the Access button in the agent spaces overview">
+    Programs allowed to use AI browsing, and sites that always ask first
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_NOTE" desc="One line under the title of the agent spaces overview: spaces are isolated from the user's own browsing">
+    Spaces run in a separate, isolated profile. They can't see your tabs, history or saved logins.
   </message>
   <message name="IDS_AGENT_OVERLAY_ACCESSIBLE_NAME" desc="Accessible name of the floating control bar shown while an agent works in a window">
     Agent task controls
@@ -1042,6 +1048,69 @@
   </message>
   <message name="IDS_AGENT_SPACE_STATUS_USER" desc="Status line of an agent space the user has taken over or that is waiting for the user">
     Waiting for you
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_ATTENTION" desc="Status line of an agent space whose agent needs the user, followed by the reason the agent gave">
+    Needs you: <ph name="REASON">$1<ex>Log in to the site</ex></ph>
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_ALWAYS_ASK" desc="Check item in a space's menu: ask the user every time before any program opens this site">
+    Ask me every time for <ph name="SITE">$1<ex>https://example.com</ex></ph>
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_RENAME" desc="Item in a space's menu: give the space another name">
+    Rename…
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_CLOSE" desc="Item in a space's menu, and tooltip of its close button: end the space and close its window">
+    Close space
+  </message>
+  <message name="IDS_AGENT_SPACE_CLOSE_CONFIRM_TITLE" desc="Title of the dialog that asks before closing a space an agent is still working in">
+    Close "<ph name="SPACE">$1<ex>Price research</ex></ph>"?
+  </message>
+  <message name="IDS_AGENT_SPACE_CLOSE_CONFIRM_BODY" desc="Body of the dialog that asks before closing a space an agent is still working in">
+    The agent working in this space will be stopped and its tabs closed.
+  </message>
+  <message name="IDS_AGENT_SPACE_CLOSE_CONFIRM_OK" desc="Confirm button of the dialog that asks before closing a space an agent is still working in">
+    Close space
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_YOURS" desc="Status line of a space the user made themselves, which no agent has used">
+    Your space
+  </message>
+  <message name="IDS_AGENT_SPACE_RENAME_TITLE" desc="Title of the dialog that renames a space">
+    Rename space
+  </message>
+  <message name="IDS_AGENT_SPACE_RENAME_LABEL" desc="Label of the name field in the rename-space dialog">
+    Name
+  </message>
+  <message name="IDS_AGENT_SPACE_RENAME_OK" desc="Confirm button of the rename-space dialog">
+    Rename
+  </message>
+  <message name="IDS_AGENT_SPACE_NEW_NAME" desc="Name given to a space the user makes themselves, numbered">
+    Space <ph name="NUMBER">$1<ex>2</ex></ph>
+  </message>
+  <message name="IDS_AGENT_NEW_SPACE_BUTTON" desc="Button that makes a new space of the user's own">
+    New space
+  </message>
+  <message name="IDS_AGENT_BACK_TO_WINDOW" desc="Button that goes back to the user's own window after opening an AI space">
+    Back to my window
+  </message>
+  <message name="IDS_AGENT_ACCESS_BUTTON" desc="Button in the Spaces overview that opens the menu of which programs may use AI browsing">
+    Access
+  </message>
+  <message name="IDS_AGENT_ACCESS_NONE" desc="Disabled item in the access menu when no program has been allowed">
+    No program has access
+  </message>
+  <message name="IDS_AGENT_ACCESS_REVOKE" desc="Access menu item that stops an external program from using AI browsing">
+    Stop allowing “<ph name="CLIENT">$1<ex>claude-code</ex></ph>”
+  </message>
+  <message name="IDS_AGENT_ACCESS_STOP_ASKING" desc="Access menu item that stops asking every time for a site">
+    Stop asking every time for <ph name="SITE">$1<ex>https://example.com</ex></ph>
+  </message>
+  <message name="IDS_AGENT_SPACES_BADGE_TOOLTIP" desc="Tooltip of the Spaces button while AI spaces are running">
+    <ph name="COUNT">$1<ex>2</ex></ph> AI spaces
+  </message>
+  <message name="IDS_AGENT_SPACES_BADGE_TOOLTIP_ATTENTION" desc="Tooltip of the Spaces button while AI spaces are running and some of them are waiting for the user">
+    <ph name="COUNT">$1<ex>3</ex></ph> AI spaces, <ph name="WAITING">$2<ex>1</ex></ph> need you
+  </message>
+  <message name="IDS_AGENT_SPACE_NEEDS_YOU" desc="Short status in the overlay pill while the agent waits for the user">
+    Needs you
   </message>
   <message name="IDS_AGENT_SPACE_STATUS_STOPPED" desc="Status line of an agent space that was stopped and now belongs to the user">
     Stopped
@@ -1191,14 +1260,23 @@
     Research error: <ph name="ERROR">$1<ex>Service timeout</ex></ph>
   </message>
   <!-- External agent bridge consent dialog -->
-  <message name="IDS_AGENT_BRIDGE_CONSENT_TITLE" desc="Title for consent prompt when an external coding agent requests access to a browser task">
-    Allow external agent?
+  <message name="IDS_AGENT_BRIDGE_CONSENT_APP_TITLE" desc="Title of the prompt that asks whether an external program may open AI browsing spaces">
+    Allow “<ph name="CLIENT">$1<ex>claude-code</ex></ph>” to use AI browsing?
   </message>
-  <message name="IDS_AGENT_BRIDGE_CONSENT_BODY" desc="Names the external client, granted web origin, task name and the isolated AI browsing profile in an access consent prompt">
-    An external program called “<ph name="CLIENT">$1<ex>claude-code</ex></ph>” wants to control a browser space on <ph name="ORIGIN">$2<ex>https://example.com</ex></ph> for the task “<ph name="TASK">$3<ex>Research</ex></ph>”, in the <ph name="PROFILE">$4<ex>AI browsing (work)</ex></ph> profile. Only allow this if you started it.
+  <message name="IDS_AGENT_BRIDGE_CONSENT_APP_BODY" desc="Explains what allowing an external program to use AI browsing means: it is remembered for the program, not per site, and the first request is shown as context">
+    This program wants to open browser spaces in the <ph name="PROFILE">$3<ex>AI browsing</ex></ph> profile, separate from your own profile and logins. If you allow it, it can open spaces on any site without asking again, except sites you chose to be asked about every time. You can turn this off at any time from the Spaces overview. Its first request: “<ph name="TASK">$2<ex>Research</ex></ph>” on <ph name="ORIGIN">$1<ex>https://example.com</ex></ph>. Only allow this if you started it.
   </message>
-  <message name="IDS_AGENT_BRIDGE_CONSENT_ALLOW" desc="Allow button on external agent bridge consent dialog">
-    Allow
+  <message name="IDS_AGENT_BRIDGE_CONSENT_SITE_TITLE" desc="Title of the prompt shown every time an allowed external program opens a site the user asked to be asked about">
+    Allow “<ph name="CLIENT">$1<ex>claude-code</ex></ph>” to open <ph name="ORIGIN">$2<ex>https://example.com</ex></ph>?
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_SITE_BODY" desc="Body of the per-site prompt for a site the user marked as always ask">
+    You asked to be asked every time before a program opens this site. “<ph name="TASK">$2<ex>Research</ex></ph>” would open in the <ph name="PROFILE">$3<ex>AI browsing</ex></ph> profile.
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_ALLOW_APP" desc="Allow button when granting an external program access to AI browsing">
+    Allow program
+  </message>
+  <message name="IDS_AGENT_BRIDGE_CONSENT_ALLOW_ONCE" desc="Allow button when allowing a single space on a site the user wants to be asked about every time">
+    Allow this time
   </message>
   <message name="IDS_AGENT_BRIDGE_CONSENT_DENY" desc="Deny button on external agent bridge consent dialog">
     Deny

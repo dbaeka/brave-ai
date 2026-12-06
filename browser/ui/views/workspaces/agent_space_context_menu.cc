@@ -8,8 +8,11 @@
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 #include <utility>
 
+#include "base/strings/utf_string_conversions.h"
+#include "brave/browser/ui/views/workspaces/agent_space_dialogs.h"
 #include "components/grit/brave_components_strings.h"
 #include "ui/base/l10n/l10n_util.h"
+#include "ui/base/ui_base_types.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/menu/menu_runner.h"
@@ -29,6 +32,25 @@ AgentSpaceContextMenu::AgentSpaceContextMenu(AgentSpacesModel::Entry entry,
   // A space without a tab has nothing to open.
   model_.SetEnabledAt(*model_.GetIndexOfCommandId(kOpen), has_tab);
   model_.SetEnabledAt(*model_.GetIndexOfCommandId(kOpenInNewWindow), has_tab);
+  model_.AddSeparator(ui::NORMAL_SEPARATOR);
+  model_.AddItem(kRename,
+                 l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_RENAME));
+  model_.AddItem(kClose, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
+  model_.SetEnabledAt(*model_.GetIndexOfCommandId(kRename), from_ != nullptr);
+  // Access is granted to a program, not a site; this marks a site the user
+  // wants to be asked about each time anyway. A space the user made has no
+  // site.
+  if (!entry_.space.origin.opaque()) {
+    model_.AddSeparator(ui::NORMAL_SEPARATOR);
+    model_.AddCheckItem(
+        kAlwaysAsk, l10n_util::GetStringFUTF16(
+                        IDS_AGENT_SPACE_MENU_ALWAYS_ASK,
+                        base::UTF8ToUTF16(entry_.space.origin.Serialize())));
+  }
+}
+
+bool AgentSpaceContextMenu::IsCommandIdChecked(int command_id) const {
+  return command_id == kAlwaysAsk && AgentSpacesModel::IsAlwaysAsk(entry_);
 }
 
 AgentSpaceContextMenu::~AgentSpaceContextMenu() = default;
@@ -45,6 +67,19 @@ void AgentSpaceContextMenu::Run(views::View* source,
 }
 
 void AgentSpaceContextMenu::ExecuteCommand(int command_id, int event_flags) {
+  if (command_id == kAlwaysAsk) {
+    AgentSpacesModel::SetAlwaysAsk(entry_,
+                                   !AgentSpacesModel::IsAlwaysAsk(entry_));
+    return;
+  }
+  if (command_id == kClose) {
+    CloseAgentSpaceAskingFirst(entry_, from_);
+    return;
+  }
+  if (command_id == kRename) {
+    ShowAgentSpaceRenameDialog(entry_, from_);
+    return;
+  }
   const bool opened = command_id == kOpenInNewWindow
                           ? AgentSpacesModel::OpenInNewWindow(entry_, from_)
                           : AgentSpacesModel::Activate(entry_, from_);

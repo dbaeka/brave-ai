@@ -44,6 +44,10 @@ AgentSpaceMenuRow::AgentSpaceMenuRow(Entry entry,
     : entry_(std::move(entry)), from_(from), on_opened_(std::move(on_opened)) {
   using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
   set_context_menu_controller(this);
+  if (entry_.NeedsAttention()) {
+    SetBackground(views::CreateRoundedRectBackground(
+        nala::kColorSystemfeedbackWarningBackground, kRowRadius));
+  }
   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(8, 10), 2));
   layout->set_cross_axis_alignment(
@@ -75,7 +79,9 @@ AgentSpaceMenuRow::AgentSpaceMenuRow(Entry entry,
   subtitle_ = AddChildView(std::make_unique<views::Label>());
   subtitle_->SetSubpixelRenderingEnabled(false);
   subtitle_->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  subtitle_->SetElideBehavior(gfx::ELIDE_TAIL);
+  // What the agent is doing, or why it needs the user, is worth two lines.
+  subtitle_->SetMultiLine(true);
+  subtitle_->SetMaxLines(2);
   subtitle_->SetEnabledColor(nala::kColorTextSecondary);
   subtitle_->SetFontList(subtitle_->font_list().DeriveWithSizeDelta(-1));
   subtitle_->SetProperty(views::kMarginsKey,
@@ -140,7 +146,12 @@ void AgentSpaceMenuRow::OnMouseEntered(const ui::MouseEvent& event) {
 }
 
 void AgentSpaceMenuRow::OnMouseExited(const ui::MouseEvent& event) {
-  SetBackground(nullptr);
+  // A space waiting for the user stays tinted: it is the row to look at.
+  SetBackground(
+      entry_.NeedsAttention()
+          ? views::CreateRoundedRectBackground(
+                nala::kColorSystemfeedbackWarningBackground, kRowRadius)
+          : nullptr);
 }
 
 ui::Cursor AgentSpaceMenuRow::GetCursor(const ui::MouseEvent& event) {

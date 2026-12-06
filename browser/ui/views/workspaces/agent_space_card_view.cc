@@ -12,6 +12,8 @@
 #include "base/functional/bind.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "brave/browser/ui/views/workspaces/agent_space_dialogs.h"
+#include "brave/components/vector_icons/vector_icons.h"
 #include "brave/ui/color/nala/nala_color_id.h"
 #include "components/grit/brave_components_strings.h"
 #include "ui/base/cursor/cursor.h"
@@ -27,8 +29,11 @@
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/image/image_skia_operations.h"
+#include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/border.h"
+#include "ui/views/controls/button/image_button.h"
+#include "ui/views/controls/button/image_button_factory.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/highlight_path_generator.h"
@@ -50,6 +55,7 @@ constexpr int kSubtitleGap = 2;
 constexpr int kSubtitleHeight = 18;
 constexpr int kStatusDotSize = 8;
 constexpr int kControlsMargin = 10;
+constexpr int kCloseButtonSize = 28;
 // Frame aspect ratio 16:10.
 constexpr int kAspectWidth = 16;
 constexpr int kAspectHeight = 10;
@@ -97,6 +103,17 @@ class AgentSpaceThumbnail : public views::View {
   }
 
   views::View* controls() const { return controls_; }
+  views::View* close_button() const { return close_button_; }
+
+  // The close button sits in the top corner, above the image, and appears with
+  // the controls.
+  views::View* SetCloseButton(std::unique_ptr<views::View> button) {
+    button->SetPaintToLayer();
+    button->layer()->SetFillsBoundsOpaquely(false);
+    button->SetVisible(false);
+    close_button_ = AddChildView(std::move(button));
+    return close_button_;
+  }
 
   void SetPlaceholder(const std::u16string& text) {
     placeholder_->SetText(text);
@@ -128,6 +145,13 @@ class AgentSpaceThumbnail : public views::View {
         gfx::Point((bounds.width() - controls_size.width()) / 2,
                    bounds.height() - controls_size.height() - kControlsMargin),
         controls_size));
+    if (close_button_) {
+      const gfx::Size close_size = close_button_->GetPreferredSize();
+      close_button_->SetBoundsRect(gfx::Rect(
+          gfx::Point(bounds.right() - close_size.width() - kControlsMargin,
+                     kControlsMargin),
+          close_size));
+    }
   }
 
  private:
@@ -159,6 +183,7 @@ class AgentSpaceThumbnail : public views::View {
   raw_ptr<views::Label> placeholder_ = nullptr;
   raw_ptr<views::ImageView> image_ = nullptr;
   raw_ptr<views::View> controls_ = nullptr;
+  raw_ptr<views::View> close_button_ = nullptr;
   gfx::ImageSkia source_image_;
 };
 
@@ -206,6 +231,20 @@ void AgentSpaceCardView::Rebuild() {
   stop_button->SetStyle(ui::ButtonStyle::kText);
   stop_button->SetCornerRadius(16);
   stop_button->SetEnabledTextColors(nala::kColorSystemfeedbackErrorText);
+
+  auto close = views::CreateVectorImageButton(base::BindRepeating(
+      &AgentSpaceCardView::OnClose, base::Unretained(this)));
+  views::SetImageFromVectorIconWithColor(
+      close.get(), kLeoCloseIcon, 14,
+      views::IconColors(nala::kColorIconDefault, nala::kColorIconDisabled));
+  close->SetTooltipText(l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
+  close->GetViewAccessibility().SetName(
+      l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
+  close->SetBackground(views::CreateRoundedRectBackground(
+      nala::kColorContainerBackground, kCloseButtonSize / 2));
+  views::InstallCircleHighlightPathGenerator(close.get());
+  close->SetPreferredSize(gfx::Size(kCloseButtonSize, kCloseButtonSize));
+  thumbnail_->SetCloseButton(std::move(close));
 
   auto title_row = std::make_unique<views::FlexLayoutView>();
   title_row->SetOrientation(views::LayoutOrientation::kHorizontal);
@@ -290,7 +329,30 @@ void AgentSpaceCardView::Update(Entry entry) {
   const tabs::TabHandle new_tab =
       entry_.space.tabs.empty() ? tabs::TabHandle() : entry_.space.tabs.front();
   RefreshText();
-  if (GetWidget() && (!preview_ || old_tab != new_tab)) {
+  UpdatePreview(/*restart=*/old_tab != new_tab);
+}
+
+bool AgentSpaceCardView::GetNeedsNotificationWhenVisibleBoundsChange() const {
+  return true;
+}
+
+void AgentSpaceCardView::OnVisibleBoundsChanged() {
+  UpdatePreview(/*restart=*/false);
+}
+
+void AgentSpaceCardView::UpdatePreview(bool restart) {
+  if (!GetWidget()) {
+    return;
+  }
+  // A card scrolled out of the overview keeps no live preview: with many
+  // spaces, every page would otherwise keep being captured. Before the first
+  // layout there is nothing to compare, so it counts as visible.
+  const bool visible = size().IsEmpty() || !GetVisibleBounds().IsEmpty();
+  if (!visible) {
+    preview_.reset();
+    return;
+  }
+  if (!preview_ || restart) {
     StartPreview();
   }
 }
@@ -404,18 +466,25 @@ void AgentSpaceCardView::UpdateControlsVisibility() {
   const bool controllable =
       entry_.space.state !=
       ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserOwned;
+  // A space waiting for the user keeps its controls up: "Return to agent" is
+  // what they came for, and it must not wait for a hover.
+  const bool waiting = entry_.NeedsAttention();
   thumbnail_->controls()->SetVisible(controllable &&
-                                     (hovered_ || focus_within));
-  // The border lights up on hover, so the card reads as clickable.
+                                     (hovered_ || focus_within || waiting));
+  // Any space can be closed, including one the agent has left.
+  thumbnail_->close_button()->SetVisible(hovered_ || focus_within);
+  // The border lights up on hover, so the card reads as clickable, and stays
+  // warm while the card needs the user.
   SetBorder(views::CreateRoundedRectBorder(
       1, kCardRadius,
-      hovered_ ? ui::ColorVariant(nala::kColorDividerStrong)
-               : ui::ColorVariant(nala::kColorDividerSubtle)));
+      waiting    ? ui::ColorVariant(nala::kColorSystemfeedbackWarningIcon)
+      : hovered_ ? ui::ColorVariant(nala::kColorDividerStrong)
+                 : ui::ColorVariant(nala::kColorDividerSubtle)));
 }
 
 void AgentSpaceCardView::AddedToWidget() {
   views::View::AddedToWidget();
-  StartPreview();
+  UpdatePreview(/*restart=*/true);
 }
 
 void AgentSpaceCardView::RemovedFromWidget() {
@@ -458,6 +527,10 @@ void AgentSpaceCardView::OnControl() {
 
 void AgentSpaceCardView::OnStop() {
   AgentSpacesModel::Stop(entry_);
+}
+
+void AgentSpaceCardView::OnClose() {
+  CloseAgentSpaceAskingFirst(entry_, from_);
 }
 
 void AgentSpaceCardView::ClearRefusal() {

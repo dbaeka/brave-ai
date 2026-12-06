@@ -6,24 +6,38 @@
 #include "brave/browser/ui/views/workspaces/workspaces_bubble_view.h"
 
 #include <algorithm>
+#include <array>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/files/file_util.h"
 #include "base/functional/callback_helpers.h"
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/ref_counted_memory.h"
+#include "base/task/single_thread_task_runner.h"
+#include "base/test/bind.h"
+#include "base/test/run_until.h"
 #include "base/test/test_future.h"
+#include "base/threading/thread_restrictions.h"
 #include "base/unguessable_token.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
+#include "content/public/test/browser_test_utils.h"
+#include "ui/snapshot/snapshot.h"
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
 #include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
+#include "brave/browser/ai_chat/external_agent_bridge/bridge_prefs.h"
 #include "brave/browser/ai_chat/external_agent_task_registry.h"
 #include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
+#include "brave/browser/ui/views/workspaces/agent_access_menu.h"
 #include "brave/browser/ui/views/workspaces/agent_space_card_view.h"
 #include "brave/browser/ui/views/workspaces/agent_space_context_menu.h"
+#include "brave/browser/ui/views/workspaces/agent_space_dialogs.h"
 #include "brave/browser/ui/views/workspaces/agent_space_indicator.h"
 #include "brave/browser/ui/views/workspaces/agent_space_menu_row.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_badge.h"
 #include "brave/browser/ui/views/workspaces/agent_spaces_model.h"
 #include "brave/browser/ui/views/workspaces/agent_spaces_pane.h"
 #include "brave/components/ai_chat/core/browser/utils.h"
@@ -142,6 +156,7 @@ class AgentSpacesOverviewBrowserTest : public InProcessBrowserTest {
   actor::TaskId AddSpace(std::u16string name,
                          std::u16string client_label = std::u16string()) {
     const auto owner = base::UnguessableToken::Create();
+    last_owner_ = owner;
     const auto task = registry_->CreateTask(
         owner, url::Origin::Create(GURL("https://example.com")),
         std::move(name), std::move(client_label));
@@ -156,6 +171,7 @@ class AgentSpacesOverviewBrowserTest : public InProcessBrowserTest {
   raw_ptr<Profile> profile_ = nullptr;
   raw_ptr<BrowserWindowInterface> agent_browser_ = nullptr;
   raw_ptr<ai_chat::ExternalAgentTaskRegistry> registry_ = nullptr;
+  base::UnguessableToken last_owner_;
   std::vector<tabs::TabHandle> tabs_;
 
  private:
@@ -506,6 +522,11 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
     TabStripModel* strip = research_window->GetTabStripModel();
     EXPECT_FALSE(strip->GetTabGroupForTab(strip->GetIndexOfTab(tab.Get())));
   }
+
+  // A space works in the background: its window is not shown until it is
+  // opened, so it cannot interrupt what the user is doing.
+  EXPECT_FALSE(research_window->GetWindow()->IsVisible());
+  EXPECT_FALSE(other_window->GetWindow()->IsVisible());
 }
 
 // Opening a space puts its window in the place of the one the user is in;
@@ -565,12 +586,19 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   ASSERT_EQ(pane->CardCountForTesting(), 2u);
   auto* card = pane->GetCardForTesting(1);
   auto menu = card->CreateContextMenuForTesting();
-  ASSERT_EQ(menu->model()->GetItemCount(), 2u);
+  // Open, Open in new window, a separator, Rename, Close, a separator, and the
+  // "ask every time" check.
+  ASSERT_EQ(menu->model()->GetItemCount(), 7u);
   EXPECT_EQ(menu->model()->GetLabelAt(0),
             l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_OPEN));
   EXPECT_EQ(menu->model()->GetLabelAt(1),
             l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_OPEN_NEW_WINDOW));
   EXPECT_TRUE(menu->model()->IsEnabledAt(0));
+  EXPECT_EQ(menu->model()->GetLabelAt(3),
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_RENAME));
+  EXPECT_EQ(menu->model()->GetLabelAt(4),
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_MENU_CLOSE));
+  EXPECT_FALSE(menu->model()->IsItemCheckedAt(6));
 
   const int task_id = card->task_id();
   tabs::TabHandle expected;
@@ -646,6 +674,373 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   base::RunLoop().RunUntilIdle();
 }
 
+// The Spaces button of the user's own window turns into a numbered circle
+// while agents have spaces, to a warning while one of them waits for the user,
+// and still opens the menu; handing the space back puts its window out of
+// sight again.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       SpacesButtonBecomesANumberedCircleInAnyWindow) {
+  auto* region = GetHorizontalTabStripRegion(browser());
+  ASSERT_TRUE(region);
+  auto* button = region->workspaces_button_for_testing();
+  ASSERT_TRUE(button) << "Every normal window has the Spaces button.";
+  workspaces::AgentSpacesBadge* badge = nullptr;
+  for (views::View* child : button->children()) {
+    if (auto* found = views::AsViewClass<workspaces::AgentSpacesBadge>(child)) {
+      badge = found;
+    }
+  }
+  ASSERT_TRUE(badge);
+  EXPECT_FALSE(badge->GetVisible()) << "No spaces: just the Spaces button.";
+  EXPECT_TRUE(badge->GetCountTextForTesting().empty());
+
+  const actor::TaskId task = AddSpace(u"Login needed");
+  ASSERT_FALSE(task.is_null());
+  EXPECT_TRUE(badge->GetVisible()) << "The button turns into the number.";
+  EXPECT_EQ(badge->GetCountTextForTesting(), u"1");
+  EXPECT_FALSE(badge->NeedsAttentionForTesting());
+  EXPECT_EQ(badge->bounds(), gfx::Rect(button->size()))
+      << "It covers the button's icon.";
+  const actor::TaskId second = AddSpace(u"Second");
+  ASSERT_FALSE(second.is_null());
+  EXPECT_EQ(badge->GetCountTextForTesting(), u"2");
+
+  // One of them needs the user: the number turns to a warning.
+  ASSERT_TRUE(registry_->RequestHandover(last_owner_, second, u"Log in"));
+  EXPECT_TRUE(badge->NeedsAttentionForTesting());
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  std::optional<workspaces::AgentSpacesModel::Entry> waiting;
+  for (auto& entry : model.GetEntries()) {
+    if (entry.space.id == second) {
+      waiting = entry;
+    }
+  }
+  ASSERT_TRUE(waiting);
+  EXPECT_TRUE(waiting->NeedsAttention());
+  EXPECT_NE(waiting->StatusText().find(u"Log in"), std::u16string::npos);
+
+  // The button still works from the user's own window: its menu lists the
+  // spaces (clicking the numbered circle used to have nothing to open).
+  {
+    views::NamedWidgetShownWaiter waiter(views::test::AnyWidgetTestPasskey{},
+                                         WorkspacesBubbleView::kWidgetName);
+    ClickButton(button);
+    views::Widget* menu = waiter.WaitIfNeededAndGet();
+    ASSERT_TRUE(menu);
+    EXPECT_EQ(CountDescendants<workspaces::AgentSpaceMenuRow>(
+                  menu->widget_delegate()->GetContentsView()),
+              2);
+    menu->CloseNow();
+  }
+
+  // The user opens the space, logs in, and hands it back.
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(*waiting, browser()));
+  BrowserWindowInterface* space_window =
+      tabs_.back().Get()->GetBrowserWindowInterface();
+  EXPECT_TRUE(space_window->GetWindow()->IsVisible());
+  ASSERT_TRUE(registry_->ResumeFromUser(second));
+  EXPECT_FALSE(badge->NeedsAttentionForTesting());
+  EXPECT_EQ(badge->GetCountTextForTesting(), u"2");
+}
+
+// The access menu lists the programs that may use AI browsing and the sites
+// that always ask, and each entry takes its access away.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       AccessMenuRevokesProgramsAndStopsAsking) {
+  {
+    workspaces::AgentAccessMenu empty;
+    ASSERT_EQ(empty.model()->GetItemCount(), 1u);
+    EXPECT_FALSE(empty.model()->IsEnabledAt(0));
+  }
+  PrefService* prefs = profile_->GetPrefs();
+  ai_chat::external_agent_bridge::prefs::AllowClient(prefs, "claude-code");
+  ai_chat::external_agent_bridge::prefs::SetAlwaysAsk(
+      prefs, "https://bank.example", true);
+  workspaces::AgentAccessMenu menu;
+  // One program, a separator, one site.
+  ASSERT_EQ(menu.model()->GetItemCount(), 3u);
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kRevokeBase, 0);
+  EXPECT_FALSE(ai_chat::external_agent_bridge::prefs::IsClientAllowed(
+      prefs, "claude-code"));
+  menu.ExecuteCommand(workspaces::AgentAccessMenu::kStopAskingBase, 0);
+  EXPECT_FALSE(ai_chat::external_agent_bridge::prefs::IsAlwaysAsk(
+      prefs, "https://bank.example"));
+}
+
+// "Ask me every time" in a space's menu marks its site, and shows as checked.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       ContextMenuMarksASiteToAlwaysAsk) {
+  ASSERT_FALSE(AddSpace(u"Shop").is_null());
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const auto entry = model.GetEntries()[0];
+  workspaces::AgentSpaceContextMenu menu(entry, agent_browser_,
+                                         base::DoNothing());
+  EXPECT_FALSE(
+      menu.IsCommandIdChecked(workspaces::AgentSpaceContextMenu::kAlwaysAsk));
+  menu.ExecuteCommand(workspaces::AgentSpaceContextMenu::kAlwaysAsk, 0);
+  EXPECT_TRUE(
+      menu.IsCommandIdChecked(workspaces::AgentSpaceContextMenu::kAlwaysAsk));
+  EXPECT_TRUE(ai_chat::external_agent_bridge::prefs::IsAlwaysAsk(
+      profile_->GetPrefs(), "https://example.com"));
+  menu.ExecuteCommand(workspaces::AgentSpaceContextMenu::kAlwaysAsk, 0);
+  EXPECT_FALSE(
+      menu.IsCommandIdChecked(workspaces::AgentSpaceContextMenu::kAlwaysAsk));
+}
+
+// Opening a space swaps it in for the window the user is in, so there is one
+// window at a time: theirs comes back with Back, when the agent gets control
+// again, when the space is stopped, and when the space's window closes.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       OpeningASpaceSwapsItInForTheUsersWindow) {
+  const actor::TaskId task = AddSpace(u"Research");
+  ASSERT_FALSE(task.is_null());
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const auto entry = model.GetEntries()[0];
+  BrowserWindowInterface* space_window =
+      tabs_.back().Get()->GetBrowserWindowInterface();
+  ASSERT_TRUE(browser()->GetWindow()->IsVisible());
+  EXPECT_FALSE(workspaces::AgentSpacesModel::CanGoBack(space_window));
+
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
+  EXPECT_TRUE(space_window->GetWindow()->IsVisible());
+  EXPECT_FALSE(browser()->GetWindow()->IsVisible())
+      << "One window at a time: the user's own is put away.";
+  EXPECT_TRUE(workspaces::AgentSpacesModel::CanGoBack(space_window));
+
+  // Back to my window: theirs is shown, the space goes on in the background.
+  ASSERT_TRUE(workspaces::AgentSpacesModel::GoBack(space_window));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+  EXPECT_FALSE(space_window->GetWindow()->IsVisible());
+  EXPECT_FALSE(workspaces::AgentSpacesModel::CanGoBack(space_window));
+
+  // Returning control to the agent does the same.
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
+  ASSERT_TRUE(registry_->PauseForUser(task));
+  ASSERT_TRUE(registry_->ResumeFromUser(task));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+  EXPECT_FALSE(space_window->GetWindow()->IsVisible());
+
+  // Stopping the agent keeps the space up and gives the user's window back.
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
+  ASSERT_TRUE(registry_->StopForUser(task));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+  EXPECT_TRUE(space_window->GetWindow()->IsVisible());
+}
+
+// The user can make a space of their own, like the "+" space in Ego: a new
+// window of the AI browsing profile that takes the place of the current one,
+// with no agent in it.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       UserCanMakeASpaceOfTheirOwn) {
+  base::test::TestFuture<bool> done;
+  workspaces::AgentSpacesModel::CreateUserSpace(browser(), done.GetCallback());
+  ASSERT_TRUE(done.Get());
+
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const auto entries = model.GetEntries();
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].space.name, u"Space 1");
+  EXPECT_EQ(entries[0].StatusText(),
+            l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_YOURS))
+      << "Never 'Stopped': the user made it, nothing was stopped.";
+  auto* badge_region = GetHorizontalTabStripRegion(browser());
+  workspaces::AgentSpacesBadge* badge = nullptr;
+  for (views::View* child :
+       badge_region->workspaces_button_for_testing()->children()) {
+    if (auto* found = views::AsViewClass<workspaces::AgentSpacesBadge>(child)) {
+      badge = found;
+    }
+  }
+  ASSERT_TRUE(badge);
+  EXPECT_EQ(badge->GetCountTextForTesting(), u"1")
+      << "The number counts every space, the user's own included.";
+  EXPECT_EQ(entries[0].space.state,
+            ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserOwned)
+      << "No agent owns it.";
+  ASSERT_FALSE(entries[0].space.tabs.empty());
+  BrowserWindowInterface* space_window =
+      entries[0].space.tabs[0].Get()->GetBrowserWindowInterface();
+  ASSERT_TRUE(space_window);
+  EXPECT_TRUE(space_window->GetWindow()->IsVisible());
+  EXPECT_FALSE(browser()->GetWindow()->IsVisible());
+  EXPECT_EQ(space_window->GetProfile(), profile_);
+
+  // The way back, and a second space numbers on.
+  ASSERT_TRUE(workspaces::AgentSpacesModel::GoBack(space_window));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+  base::test::TestFuture<bool> second;
+  workspaces::AgentSpacesModel::CreateUserSpace(browser(),
+                                                second.GetCallback());
+  ASSERT_TRUE(second.Get());
+  bool found = false;
+  for (const auto& entry : model.GetEntries()) {
+    found |= entry.space.name == u"Space 2";
+  }
+  EXPECT_TRUE(found);
+
+  // Closing the first frees its number; the next space does not repeat
+  // "Space 2".
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Close(entries[0]));
+  base::test::TestFuture<bool> third;
+  workspaces::AgentSpacesModel::CreateUserSpace(browser(), third.GetCallback());
+  ASSERT_TRUE(third.Get());
+  std::set<std::u16string> names;
+  for (const auto& entry : model.GetEntries()) {
+    names.insert(entry.space.name);
+  }
+  EXPECT_EQ(names, (std::set<std::u16string>{u"Space 1", u"Space 2"}));
+}
+
+// Closing a space ends it, closes its window and gives the user's window back.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       ClosingASpaceEndsItAndRestoresTheUsersWindow) {
+  ASSERT_FALSE(AddSpace(u"Research").is_null());
+  const tabs::TabHandle tab = tabs_.back();
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const auto entry = model.GetEntries()[0];
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
+  ASSERT_FALSE(browser()->GetWindow()->IsVisible());
+
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Close(entry));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+  EXPECT_TRUE(registry_->GetSpaces().empty());
+  EXPECT_TRUE(base::test::RunUntil([&] { return !tab.Get(); }))
+      << "The space's window goes with it.";
+  EXPECT_FALSE(workspaces::AgentSpacesModel::Close(entry))
+      << "A space closes once.";
+}
+
+// A space the user owns closes the same way, with no agent to stop.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       UserSpaceClosesAndRenames) {
+  base::test::TestFuture<bool> done;
+  workspaces::AgentSpacesModel::CreateUserSpace(browser(), done.GetCallback());
+  ASSERT_TRUE(done.Get());
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const auto entry = model.GetEntries()[0];
+
+  EXPECT_FALSE(workspaces::AgentSpacesModel::Rename(entry, u"   "));
+  ASSERT_TRUE(workspaces::AgentSpacesModel::Rename(entry, u"  Banking  "));
+  EXPECT_EQ(model.GetEntries()[0].space.name, u"Banking");
+
+  // Nothing is running in it, so closing asks nothing.
+  workspaces::CloseAgentSpaceAskingFirst(entry, browser());
+  EXPECT_TRUE(base::test::RunUntil([&] { return model.GetEntries().empty(); }));
+  EXPECT_TRUE(browser()->GetWindow()->IsVisible());
+}
+
+// When the agent finishes, its space stays up for the user; it does not turn
+// into a window nobody can reach.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       FinishedSpaceStaysForTheUser) {
+  const actor::TaskId task = AddSpace(u"Report");
+  ASSERT_FALSE(task.is_null());
+  const tabs::TabHandle tab = tabs_.back();
+  ASSERT_TRUE(registry_->FinishTask(last_owner_, task));
+
+  const auto spaces = registry_->GetSpaces();
+  ASSERT_EQ(spaces.size(), 1u);
+  EXPECT_EQ(spaces[0].state,
+            ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserOwned);
+  EXPECT_TRUE(tab.Get());
+  EXPECT_FALSE(registry_->PauseForUser(task))
+      << "The agent is out of it; nothing to take over.";
+  base::test::TestFuture<tabs::TabHandle> future;
+  registry_->CreateTab(last_owner_, task, future.GetCallback());
+  EXPECT_FALSE(future.Take().Get()) << "The finished program can't add tabs.";
+}
+
+// Design-review harness, disabled by default: writes screenshots of the agent
+// UI (Spaces menu, overview wide/narrow/hover) to /tmp/ui-shots. Run with
+// --gtest_also_run_disabled_tests on a machine with the screen on.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       DISABLED_CaptureScreens) {
+  base::ScopedAllowBlockingForTesting allow_blocking;
+  const base::FilePath dir(FILE_PATH_LITERAL("/tmp/ui-shots"));
+  ASSERT_TRUE(base::CreateDirectory(dir));
+  auto settle = [] {
+    base::RunLoop loop;
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE, loop.QuitClosure(), base::Milliseconds(900));
+    loop.Run();
+  };
+  auto capture = [&](views::Widget* widget, const std::string& name) {
+    widget->LayoutRootViewIfNecessary();
+    settle();
+    base::test::TestFuture<scoped_refptr<base::RefCountedMemory>> png;
+    ui::GrabWindowSnapshotAsPNG(
+        widget->GetNativeWindow(),
+        gfx::Rect(widget->GetWindowBoundsInScreen().size()), png.GetCallback());
+    auto data = png.Take();
+    ASSERT_TRUE(data);
+    ASSERT_TRUE(base::WriteFile(dir.AppendASCII(name + ".png"), *data));
+  };
+  auto page = [](const char* background, const char* title) {
+    return GURL(std::string("data:text/html,<body style=\"margin:0;padding:"
+                            "40px;font:700 34px system-ui;color:white;"
+                            "background:") +
+                background + "\">" + title + "</body>");
+  };
+
+  const actor::TaskId a = AddSpace(u"Price research", u"claude-code");
+  const auto owner_a = last_owner_;
+  const actor::TaskId b = AddSpace(u"ChatGPT chats", u"brave-ai-cli");
+  const auto owner_b = last_owner_;
+  const actor::TaskId c = AddSpace(u"Flight booking", u"claude-code");
+  const actor::TaskId e = AddSpace(u"Weekly report", u"claude-code");
+  const auto owner_e = last_owner_;
+  ASSERT_EQ(tabs_.size(), 4u);
+  const std::array<const char*, 4> backgrounds = {"%23123b6d", "%23242424",
+                                                  "%23215f4a", "%23653a1e"};
+  const std::array<const char*, 4> titles = {"Laptop deals", "ChatGPT",
+                                             "Flights to Lisbon", "Report"};
+  for (size_t i = 0; i < tabs_.size(); ++i) {
+    ASSERT_TRUE(content::NavigateToURL(tabs_[i].Get()->GetContents(),
+                                       page(backgrounds[i], titles[i])));
+  }
+  ASSERT_TRUE(registry_->SetActionSummary(
+      owner_a, a, u"Comparing laptop prices on three shops"));
+  ASSERT_TRUE(registry_->RequestHandover(
+      owner_b, b, u"Log in to ChatGPT, then press Return"));
+  ASSERT_TRUE(registry_->PauseForUser(c));
+  ASSERT_TRUE(registry_->FinishTask(owner_e, e));
+  const actor::TaskId d = registry_->CreateUserSpace(u"Space 1");
+  ASSERT_FALSE(d.is_null());
+  registry_->GetSpaceWindow(d)->GetWindow()->Hide();
+  browser()->GetWindow()->Show();
+
+  // The Spaces menu from the user's own window.
+  {
+    views::NamedWidgetShownWaiter waiter(views::test::AnyWidgetTestPasskey{},
+                                         WorkspacesBubbleView::kWidgetName);
+    ClickButton(GetHorizontalTabStripRegion(browser())
+                    ->workspaces_button_for_testing());
+    views::Widget* menu = waiter.WaitIfNeededAndGet();
+    ASSERT_TRUE(menu);
+    capture(BrowserView::GetBrowserViewForBrowser(browser())->GetWidget(),
+            "user-window-with-menu");
+    capture(menu, "spaces-menu");
+    menu->CloseNow();
+  }
+
+  // The overview, wide and narrow, and a hovered card.
+  views::Widget* agent_widget =
+      BrowserView::GetBrowserViewForBrowser(agent_browser_)->GetWidget();
+  agent_browser_->GetWindow()->Show();
+  agent_browser_->GetWindow()->SetBounds(gfx::Rect(40, 40, 1280, 820));
+  auto* pane = workspaces::AgentSpacesPane::Show(agent_browser_);
+  ASSERT_TRUE(pane);
+  capture(agent_widget, "overview-wide");
+  pane->GetCardForTesting(0)->SetHoveredForTesting(true);
+  capture(agent_widget, "overview-hover-running");
+  pane->GetCardForTesting(0)->SetHoveredForTesting(false);
+  pane->GetCardForTesting(3)->SetHoveredForTesting(true);
+  capture(agent_widget, "overview-hover-stopped");
+  pane->GetCardForTesting(3)->SetHoveredForTesting(false);
+  agent_browser_->GetWindow()->SetBounds(gfx::Rect(40, 40, 720, 760));
+  capture(agent_widget, "overview-narrow");
+}
+
 // Columns follow the width, between one and four.
 IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest, ColumnsFollowTheWidth) {
   EXPECT_EQ(workspaces::AgentSpacesPane::ColumnsForWidth(200), 1);
@@ -702,8 +1097,12 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   auto* browser_view = BrowserView::GetBrowserViewForBrowser(agent_browser_);
   auto bubble = std::make_unique<WorkspacesBubbleView>(browser_view, profile_,
                                                        base::DoNothing());
+  // The test owns the widget, so a close is a request to it.
+  bool close_requested = false;
   auto bubble_widget = views::BubbleDialogDelegate::CreateBubble(
-      bubble.get(), base::DoNothing());
+      bubble.get(),
+      base::BindLambdaForTesting(
+          [&](views::Widget::ClosedReason) { close_requested = true; }));
   bubble_widget->Show();
   std::vector<workspaces::AgentSpaceMenuRow*> rows;
   CollectDescendants(bubble->GetContentsView(), &rows);
@@ -733,7 +1132,8 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   base::RunLoop().RunUntilIdle();
   auto* pane = workspaces::AgentSpacesPane::Get(agent_browser_);
   ASSERT_TRUE(pane);
-  EXPECT_TRUE(bubble_widget->IsClosed());
+  // The menu steps aside once the pane has taken over.
+  EXPECT_TRUE(base::test::RunUntil([&] { return close_requested; }));
   pane->Close();
   base::RunLoop().RunUntilIdle();
 }
