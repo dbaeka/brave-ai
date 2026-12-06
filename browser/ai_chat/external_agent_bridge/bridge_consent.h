@@ -27,10 +27,13 @@ class BridgeConsentPrompter {
   // clicks Allow; closing, Escape or dismissal answer false. Returns a closure
   // that dismisses the prompt (answering false); safe to run after the prompt
   // was answered.
+  // `profile_label` names the isolated AI browsing profile the space will open
+  // in, so the user sees which session the client is asking for.
   virtual base::OnceClosure Prompt(Profile* profile,
                                    std::string client_name,
                                    std::string origin,
                                    std::string task_name,
+                                   std::string profile_label,
                                    Callback callback) = 0;
 };
 

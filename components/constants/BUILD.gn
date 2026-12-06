@@ -26,6 +26,8 @@ buildflag_header("brave_services_key") {
 
 source_set("constants") {
   sources = [
+    "ai_chat_agent_profile.cc",
+    "ai_chat_agent_profile.h",
     "brave_constants.cc",
     "brave_constants.h",
     "brave_paths.h",

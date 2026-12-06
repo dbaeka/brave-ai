@@ -5,6 +5,7 @@
 
 #include "base/strings/string_util.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
 #include "brave/components/constants/brave_constants.h"
 #include "brave/components/tor/tor_constants.h"
 #include "chrome/browser/policy/profile_policy_connector.h"
@@ -36,7 +37,7 @@ bool Profile::IsAIChatAgent() const {
   if (!ai_chat::features::IsAIChatAgentProfileEnabled()) {
     return false;
   }
-  return GetPath().BaseName().value() == brave::kAIChatAgentProfileDir;
+  return brave::IsAIChatAgentProfilePath(GetPath());
 #else
   return false;
 #endif

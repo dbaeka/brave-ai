@@ -5,14 +5,18 @@
 
 #include "brave/browser/ai_chat/ai_chat_agent_profile_manager.h"
 
+#include <optional>
 #include <string>
 
+#include "base/strings/strcat.h"
+#include "base/strings/utf_string_conversions.h"
 #include "brave/components/ai_chat/core/browser/utils.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "brave/components/ai_chat/core/common/features.h"
 #include "brave/components/brave_origin/brave_origin_policy_manager.h"
 #include "brave/components/brave_origin/brave_origin_utils.h"
 #include "brave/components/brave_origin/profile_id.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
 #include "brave/components/constants/brave_constants.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -55,7 +59,7 @@ AIChatAgentProfileManager::~AIChatAgentProfileManager() {
 
 void AIChatAgentProfileManager::OnProfileAdded(
     const base::FilePath& profile_path) {
-  if (profile_path.BaseName().value() == brave::kAIChatAgentProfileDir) {
+  if (brave::IsAIChatAgentProfilePath(profile_path)) {
     // Some actions we might want to do only if the profile is new, but we
     // can't access the Profile here yet. Wait for ProfileManager to call
     // OnProfileAdded(Profile*) and remember it's new.
@@ -112,9 +116,17 @@ void AIChatAgentProfileManager::OnProfileAdded(Profile* profile) {
   // Set profile name so that the user can identify the profile
   // in the various profile list UIs.
   // TODO(https://github.com/brave/brave-browser/issues/48164): set an avatar
+  // Extra isolated sessions carry their slug so they can be told apart.
+  std::u16string profile_name = kAIChatAgentProfileName;
+  if (std::optional<std::string> slug =
+          brave::GetAIChatAgentProfileSlug(profile->GetPath());
+      slug && !slug->empty()) {
+    profile_name =
+        base::StrCat({profile_name, u" (", base::UTF8ToUTF16(*slug), u")"});
+  }
   profile_manager_->GetProfileAttributesStorage()
       .GetProfileAttributesWithPath(profile->GetPath())
-      ->SetLocalProfileName(kAIChatAgentProfileName, false);
+      ->SetLocalProfileName(profile_name, false);
 
 #if !BUILDFLAG(IS_ANDROID)
   // Set theme

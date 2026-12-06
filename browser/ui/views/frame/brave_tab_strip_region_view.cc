@@ -19,6 +19,7 @@
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "brave/components/vector_icons/vector_icons.h"
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+#include "brave/browser/ui/views/workspaces/agent_space_indicator.h"
 #include "brave/components/ai_chat/core/common/features.h"
 #endif
 #include "build/build_config.h"
@@ -317,6 +318,21 @@ void BraveHorizontalTabStripRegionView::CreateWorkspaceButtonIfNeeded() {
       l10n_util::GetStringUTF16(IDS_TOOLTIP_WORKSPACES_BUTTON));
   workspaces_button_->GetViewAccessibility().SetName(
       l10n_util::GetStringUTF16(IDS_ACCNAME_WORKSPACES_BUTTON));
+
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  // In an AI browsing window, say which profile and space this is.
+  if (auto indicator = workspaces::CreateAgentSpaceIndicatorIfNeeded(bwi)) {
+    indicator->SetProperty(views::kCrossAxisAlignmentKey,
+                           views::LayoutAlignment::kCenter);
+    indicator->SetProperty(
+        views::kFlexBehaviorKey,
+        views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
+                                 views::MaximumFlexSizeRule::kPreferred));
+    indicator->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 4, 0, 6));
+    agent_space_indicator_ =
+        AddChildViewAt(std::move(indicator), strip_idx.value() + 1);
+  }
+#endif
 }
 
 void BraveHorizontalTabStripRegionView::
@@ -406,6 +422,9 @@ views::View::Views BraveHorizontalTabStripRegionView::GetChildrenInZOrder() {
   if (workspaces_button_) {
     order.push_back(workspaces_button_.get());
   }
+  if (agent_space_indicator_) {
+    order.push_back(agent_space_indicator_.get());
+  }
 
   return order;
 }
@@ -444,6 +463,9 @@ void BraveHorizontalTabStripRegionView::Layout(PassKey) {
            ->ShouldShowBraveVerticalTabs()) {
     if (workspaces_button_) {
       workspaces_button_->SetVisible(true);
+    }
+    if (agent_space_indicator_) {
+      agent_space_indicator_->SetVisible(true);
     }
     LayoutSuperclass<HorizontalTabStripRegionView>(this);
     // After layout, scroll button's visibility may need to be updated based on
@@ -500,6 +522,9 @@ void BraveHorizontalTabStripRegionView::Layout(PassKey) {
   // see https://github.com/brave/brave-browser/issues/56728
   if (workspaces_button_) {
     workspaces_button_->SetVisible(false);
+  }
+  if (agent_space_indicator_) {
+    agent_space_indicator_->SetVisible(false);
   }
 
   // in vertical tabs mode, we make tab strip's height is the same with this

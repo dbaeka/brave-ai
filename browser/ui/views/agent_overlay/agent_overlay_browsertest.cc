@@ -139,15 +139,20 @@ class AgentOverlayBrowserTest : public InProcessBrowserTest {
     registry_->CreateTab(owner_, task_id_, future.GetCallback());
     tab_ = future.Take();
     ASSERT_TRUE(tab_.Get());
+    // A space is a window of its own.
+    space_window_ = tab_.Get()->GetBrowserWindowInterface();
+    ASSERT_TRUE(space_window_);
     const int index =
-        agent_browser_->GetTabStripModel()->GetIndexOfTab(tab_.Get());
+        space_window_->GetTabStripModel()->GetIndexOfTab(tab_.Get());
     ASSERT_NE(index, TabStripModel::kNoTab);
-    agent_browser_->GetTabStripModel()->ActivateTabAt(index);
+    space_window_->GetTabStripModel()->ActivateTabAt(index);
     base::RunLoop().RunUntilIdle();
   }
 
   AgentOverlayView* overlay() {
-    return FindOverlay(BrowserView::GetBrowserViewForBrowser(agent_browser_));
+    return space_window_ ? FindOverlay(BrowserView::GetBrowserViewForBrowser(
+                               space_window_))
+                         : nullptr;
   }
 
   ai_chat::ExternalAgentTaskRegistry* registry() { return registry_; }
@@ -160,6 +165,7 @@ class AgentOverlayBrowserTest : public InProcessBrowserTest {
  private:
   base::test::ScopedFeatureList feature_list_;
   raw_ptr<BrowserWindowInterface> agent_browser_ = nullptr;
+  raw_ptr<BrowserWindowInterface> space_window_ = nullptr;
   raw_ptr<Profile> agent_profile_ = nullptr;
   raw_ptr<ai_chat::ExternalAgentTaskRegistry> registry_ = nullptr;
   raw_ptr<actor::ActorKeyedService> actor_service_ = nullptr;

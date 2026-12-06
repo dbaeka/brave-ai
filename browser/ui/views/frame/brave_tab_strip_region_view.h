@@ -73,6 +73,8 @@ class BraveHorizontalTabStripRegionView : public HorizontalTabStripRegionView {
   raw_ptr<TabStripControlButton> tab_scroll_previous_button_ = nullptr;
   raw_ptr<TabStripControlButton> tab_scroll_next_button_ = nullptr;
   raw_ptr<TabStripControlButton> workspaces_button_ = nullptr;
+  // Names the profile and space of an AI browsing window; null elsewhere.
+  raw_ptr<views::View> agent_space_indicator_ = nullptr;
 
   base::CallbackListSubscription horizontal_scroll_offset_changed_subscription_;
 

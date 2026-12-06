@@ -24,6 +24,7 @@
 #include "brave/components/brave_shields/core/common/features.h"
 #include "brave/components/brave_shields/core/common/pref_names.h"
 #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
 #include "brave/components/constants/brave_constants.h"
 #include "brave/components/constants/pref_names.h"
 #include "brave/components/content_settings/core/browser/brave_content_settings_pref_provider.h"
@@ -178,12 +179,13 @@ size_t BraveProfileManager::GetNumberOfProfiles() {
   size_t count = ProfileManager::GetNumberOfProfiles();
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
   if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
-    // Don't include AI Chat agent profile in the count
-    base::FilePath ai_chat_agent_profile_path =
-        user_data_dir_.Append(brave::kAIChatAgentProfileDir);
-    if (count > 0 && GetProfileAttributesStorage().GetProfileAttributesWithPath(
-                         ai_chat_agent_profile_path)) {
-      count--;
+    // Don't include AI Chat agent profiles (the default one and any extra
+    // isolated sessions) in the count
+    for (const ProfileAttributesEntry* entry :
+         GetProfileAttributesStorage().GetAllProfilesAttributes()) {
+      if (count > 0 && brave::IsAIChatAgentProfilePath(entry->GetPath())) {
+        count--;
+      }
     }
   }
 #endif

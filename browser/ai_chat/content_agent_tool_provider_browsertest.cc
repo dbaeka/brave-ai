@@ -616,24 +616,24 @@ IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
     base::RunLoop().RunUntilIdle();
   };
 
-  EXPECT_TRUE(FindButtonByText(contents, u"First task"));
-  EXPECT_TRUE(HasLabelText(contents,
-                           l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RUNNING)));
+  EXPECT_TRUE(HasLabelText(contents, u"First task"));
+  EXPECT_TRUE(HasLabelText(
+      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_AGENT)));
   click(IDS_AGENT_SPACE_TAKE_OVER_BUTTON);
   auto spaces = registry->GetSpaces();
   ASSERT_EQ(spaces.size(), 1u);
   EXPECT_EQ(spaces[0].state,
             ExternalAgentTaskRegistry::SpaceState::kUserControl);
   EXPECT_TRUE(HasLabelText(
-      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_TAKEOVER)));
+      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_USER)));
 
   click(IDS_AGENT_SPACE_RETURN_BUTTON);
   spaces = registry->GetSpaces();
   ASSERT_EQ(spaces.size(), 1u);
   EXPECT_EQ(spaces[0].state,
             ExternalAgentTaskRegistry::SpaceState::kAgentControl);
-  EXPECT_TRUE(HasLabelText(contents,
-                           l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RUNNING)));
+  EXPECT_TRUE(HasLabelText(
+      contents, l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STATUS_AGENT)));
 
   click(IDS_AGENT_SPACE_STOP_BUTTON);
   spaces = registry->GetSpaces();

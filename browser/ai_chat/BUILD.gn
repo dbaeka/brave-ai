@@ -301,11 +301,16 @@ if (enable_brave_ai_chat_agent_profile) {
       "//brave/browser/ai_chat",
       "//brave/components/ai_chat/core/common",
       "//chrome/browser/actor",
+      "//chrome/browser/actor:types",
+      "//chrome/browser/ui/browser_window",
       "//chrome/browser/ui/navigator",
+      "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/common",
+      "//components/optimization_guide/proto:optimization_guide_proto",
       "//content/public/browser",
       "//mojo/public/cpp/bindings",
       "//ui/base",
+      "//ui/views",
     ]
   }
 
@@ -466,7 +471,10 @@ source_set("unit_tests") {
   }
 
   if (enable_brave_ai_chat_agent_profile) {
-    sources += [ "external_agent_bridge/bridge_protocol_unittest.cc" ]
+    sources += [
+      "external_agent_bridge/agent_profile_slug_unittest.cc",
+      "external_agent_bridge/bridge_protocol_unittest.cc",
+    ]
     deps += [ ":external_agent_bridge" ]
     sources += [
       "content_agent_tool_provider_unittest.cc",

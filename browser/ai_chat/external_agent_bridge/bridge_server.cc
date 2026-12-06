@@ -34,9 +34,14 @@
 #include "base/task/bind_post_task.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
+#include "brave/browser/ai_chat/ai_chat_agent_profile_helper.h"
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_consent.h"
 #include "brave/browser/ai_chat/external_agent_task_registry.h"
+#include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "components/actor/core/task_id.h"
 #include "components/version_info/version_info.h"
 #include "content/public/browser/browser_thread.h"
@@ -57,6 +62,10 @@ constexpr size_t kMaxTasksPerSession = 8;
 constexpr size_t kMaxQueuedRequests = 8;
 constexpr size_t kMaxConnections = 16;
 constexpr size_t kMaxActionSummaryUtf16 = 120;
+constexpr size_t kMaxUrlLength = 2048;
+constexpr size_t kMaxRecentRefusals = 3;
+constexpr base::TimeDelta kRefusalWindow = base::Minutes(2);
+constexpr int kMaxCoordinate = 16384;
 constexpr int kReadChunk = 4096;
 constexpr base::TimeDelta kFirstLineDeadline = base::Seconds(10);
 
@@ -523,12 +532,20 @@ ScopedBridgeOptionsForTesting::~ScopedBridgeOptionsForTesting() {
   g_options_override = nullptr;
 }
 
+struct BridgeServer::TaskRef {
+  // The agent profile's slug; empty for the default agent profile.
+  std::string slug;
+  base::FilePath profile_path;
+  actor::TaskId actor_task;
+};
+
 struct BridgeServer::Session {
   std::string id;
   std::string client;
   base::UnguessableToken owner;
   int attached_connection = 0;
-  std::set<int> task_ids;
+  // Bridge task id -> where the task lives.
+  std::map<int, TaskRef> tasks;
   base::OneShotTimer grace_timer;
 };
 
@@ -710,6 +727,7 @@ void BridgeServer::OnClosed(int connection_id) {
   // Invalidate any answer still in flight, then dismiss the prompt.
   ++connection.prompt_generation;
   connection.consent_timer.Stop();
+  ReleaseConsentSlot(connection_id, /*refused=*/false);
   if (connection.cancel_prompt) {
     std::move(connection.cancel_prompt).Run();
   }
@@ -744,13 +762,74 @@ void BridgeServer::EndSession(const std::string& session_id) {
       connection->session_id.clear();
       ++connection->prompt_generation;
       connection->consent_timer.Stop();
+      ReleaseConsentSlot(connection->id, /*refused=*/false);
       if (connection->cancel_prompt) {
         std::move(connection->cancel_prompt).Run();
       }
       CloseConnection(connection->id);
     }
   }
+  // The owner token is shared by all of the session's registries.
   registry_->Disconnect(session->owner);
+  for (const auto& [id, task] : session->tasks) {
+    if (task.slug.empty()) {
+      continue;
+    }
+    if (ExternalAgentTaskRegistry* registry = RegistryFor(task)) {
+      registry->Disconnect(session->owner);
+    }
+  }
+}
+
+const BridgeServer::TaskRef* BridgeServer::FindTask(const Session& session,
+                                                    int bridge_task_id) const {
+  auto it = session.tasks.find(bridge_task_id);
+  return it == session.tasks.end() ? nullptr : &it->second;
+}
+
+ExternalAgentTaskRegistry* BridgeServer::RegistryFor(
+    const TaskRef& task) const {
+  if (task.slug.empty()) {
+    return registry_;
+  }
+  Profile* profile =
+      g_browser_process->profile_manager()->GetProfileByPath(task.profile_path);
+  return profile ? ExternalAgentTaskRegistryFactory::GetForProfile(profile)
+                 : nullptr;
+}
+
+void BridgeServer::ReleaseConsentSlot(int connection_id, bool refused) {
+  if (consent_connection_ != connection_id) {
+    return;
+  }
+  consent_connection_ = 0;
+  if (refused) {
+    recent_refusals_.push_back(base::TimeTicks::Now());
+  }
+}
+
+bool BridgeServer::ResolveTask(const Session& session,
+                               std::optional<int> bridge_task_id,
+                               ExternalAgentTaskRegistry** registry,
+                               actor::TaskId* actor_task) const {
+  const TaskRef* task =
+      bridge_task_id ? FindTask(session, *bridge_task_id) : nullptr;
+  if (!task) {
+    return false;
+  }
+  *registry = RegistryFor(*task);
+  *actor_task = task->actor_task;
+  return *registry != nullptr;
+}
+
+std::optional<BridgeServer::ResolvedTaskForTesting>
+BridgeServer::ResolveTaskForTesting(int bridge_task_id) const {
+  for (const auto& [id, session] : sessions_) {
+    if (const TaskRef* task = FindTask(*session, bridge_task_id)) {
+      return ResolvedTaskForTesting{task->actor_task, task->slug};
+    }
+  }
+  return std::nullopt;
 }
 
 void BridgeServer::Reply(int connection_id, std::string response) {
@@ -825,6 +904,12 @@ void BridgeServer::Handle(int connection_id, const std::string& line) {
     HandleSpaceCreateTab(connection_id, request);
   } else if (request.method == "space.observe") {
     HandleSpaceObserve(connection_id, request);
+  } else if (request.method == "space.navigate") {
+    HandleSpaceNavigate(connection_id, request);
+  } else if (request.method == "space.moveMouse") {
+    HandleSpacePointer(connection_id, request, /*click=*/false);
+  } else if (request.method == "space.click") {
+    HandleSpacePointer(connection_id, request, /*click=*/true);
   } else if (request.method == "space.setAction") {
     HandleSpaceSetAction(connection_id, request);
   } else if (request.method == "space.status") {
@@ -931,25 +1016,68 @@ void BridgeServer::HandleSpaceCreate(int connection_id,
                "name and an http(s) origin are required", /*close=*/false);
     return;
   }
-  // Tasks the user stopped (kept as the user's space) or that are gone no
-  // longer count against the limit; their ids stay so status can report them.
-  size_t live = 0;
-  std::set<int> present;
-  for (const auto& space : registry_->GetSpaces()) {
-    if (!session->task_ids.contains(space.id.value())) {
-      continue;
+  // Which isolated agent profile the space opens in; the default one when
+  // omitted.
+  std::string slug;
+  if (const base::Value* profile = request.params.Find("profile")) {
+    const std::string* value = profile->GetIfString();
+    if (!value ||
+        (!value->empty() && !brave::IsValidAIChatAgentProfileSlug(*value))) {
+      ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
+                 "profile must be 1-24 characters of a-z, 0-9 and -",
+                 /*close=*/false);
+      return;
     }
-    present.insert(space.id.value());
-    if (space.state != ExternalAgentTaskRegistry::SpaceState::kUserOwned) {
-      ++live;
-    }
+    slug = *value;
   }
-  session->task_ids = std::move(present);
+  // Tasks the user stopped (kept as the user's space) or that are gone no
+  // longer count against the limit; their ids stay while the space exists so
+  // status can report them.
+  size_t live = 0;
+  std::erase_if(session->tasks, [&](const auto& entry) {
+    ExternalAgentTaskRegistry* registry = RegistryFor(entry.second);
+    if (!registry) {
+      return true;
+    }
+    for (const auto& space : registry->GetSpaces()) {
+      if (space.id == entry.second.actor_task) {
+        if (space.state != ExternalAgentTaskRegistry::SpaceState::kUserOwned) {
+          ++live;
+        }
+        return false;
+      }
+    }
+    return true;
+  });
   if (live >= kMaxTasksPerSession) {
     ReplyError(connection_id, request.id, ErrorCode::kLimitExceeded,
                "Too many tasks in this session", /*close=*/false);
     return;
   }
+  // A misbehaving local client must not be able to bury the user in prompts:
+  // one at a time, and a pause after repeated refusals.
+  const base::TimeTicks now = base::TimeTicks::Now();
+  while (!recent_refusals_.empty() &&
+         now - recent_refusals_.front() > kRefusalWindow) {
+    recent_refusals_.pop_front();
+  }
+  if (consent_connection_ != 0) {
+    ReplyError(connection_id, request.id, ErrorCode::kLimitExceeded,
+               "Another request is waiting for the user's answer",
+               /*close=*/false);
+    return;
+  }
+  if (recent_refusals_.size() >= kMaxRecentRefusals) {
+    ReplyError(connection_id, request.id, ErrorCode::kLimitExceeded,
+               "Too many requests were declined; try again later",
+               /*close=*/false);
+    return;
+  }
+  consent_connection_ = connection_id;
+  // The user is shown, and the grant is bound to, the canonical origin, so an
+  // internationalised look-alike host appears in its punycode form.
+  const std::string canonical_origin =
+      url::Origin::Create(GURL(*origin)).Serialize();
   connection->busy = true;
   const uint64_t generation = ++connection->prompt_generation;
   connection->consent_timer.Start(
@@ -960,10 +1088,13 @@ void BridgeServer::HandleSpaceCreate(int connection_id,
   if (!prompter) {
     prompter = prompter_.get();
   }
+  const std::string profile_label =
+      slug.empty() ? "AI browsing" : "AI browsing (" + slug + ")";
   base::OnceClosure cancel = prompter->Prompt(
-      profile_, session->client, *origin, *name,
+      profile_, session->client, canonical_origin, *name, profile_label,
       base::BindOnce(&BridgeServer::OnConsentAnswer, weak_factory_.GetWeakPtr(),
-                     connection_id, request.id, generation, *origin, *name));
+                     connection_id, request.id, generation, slug,
+                     canonical_origin, *name));
   // The answer may already have arrived (and cleared `busy`).
   if (Connection* current = FindConnection(connection_id);
       current && current->busy && current->prompt_generation == generation) {
@@ -974,6 +1105,7 @@ void BridgeServer::HandleSpaceCreate(int connection_id,
 void BridgeServer::OnConsentAnswer(int connection_id,
                                    int request_id,
                                    uint64_t generation,
+                                   std::string slug,
                                    std::string origin,
                                    std::string name,
                                    bool allow) {
@@ -985,6 +1117,7 @@ void BridgeServer::OnConsentAnswer(int connection_id,
   // Retire this prompt so a late duplicate or the timeout is ignored.
   ++connection->prompt_generation;
   connection->consent_timer.Stop();
+  ReleaseConsentSlot(connection_id, /*refused=*/!allow);
   Session* session = SessionFor(connection);
   if (!session) {
     FinishAsync(connection_id, SerializeError(request_id, ErrorCode::kFailed,
@@ -997,17 +1130,64 @@ void BridgeServer::OnConsentAnswer(int connection_id,
                                "The user denied access"));
     return;
   }
+  // The prompt is retired; the profile may still need to load, so the
+  // connection stays busy and any later close invalidates this generation.
+  const uint64_t profile_generation = connection->prompt_generation;
+  if (slug.empty()) {
+    OnAgentProfileReady(connection_id, request_id, profile_generation, slug,
+                        std::move(origin), base::UTF8ToUTF16(name), profile_);
+    return;
+  }
+  GetOrCreateAIChatAgentProfile(
+      slug, base::BindOnce(&BridgeServer::OnAgentProfileReady,
+                           weak_factory_.GetWeakPtr(), connection_id,
+                           request_id, profile_generation, slug,
+                           std::move(origin), base::UTF8ToUTF16(name)));
+}
+
+void BridgeServer::OnAgentProfileReady(int connection_id,
+                                       int request_id,
+                                       uint64_t generation,
+                                       std::string slug,
+                                       std::string origin,
+                                       std::u16string name,
+                                       Profile* profile) {
+  Connection* connection = FindConnection(connection_id);
+  if (!connection || connection->prompt_generation != generation ||
+      !connection->busy) {
+    return;
+  }
+  Session* session = SessionFor(connection);
+  if (!session) {
+    FinishAsync(connection_id, SerializeError(request_id, ErrorCode::kFailed,
+                                              "The session ended"));
+    return;
+  }
+  ExternalAgentTaskRegistry* registry =
+      !profile ? nullptr
+      : profile == profile_.get()
+          ? registry_.get()
+          : ExternalAgentTaskRegistryFactory::GetForProfile(profile);
+  if (!registry) {
+    FinishAsync(connection_id,
+                SerializeError(request_id, ErrorCode::kFailed,
+                               "Could not open the AI browsing profile"));
+    return;
+  }
   const actor::TaskId task =
-      registry_->CreateTask(session->owner, url::Origin::Create(GURL(origin)),
-                            base::UTF8ToUTF16(name));
+      registry->CreateTask(session->owner, url::Origin::Create(GURL(origin)),
+                           std::move(name), base::UTF8ToUTF16(session->client));
   if (task.is_null()) {
     FinishAsync(connection_id, SerializeError(request_id, ErrorCode::kFailed,
                                               "Could not create the task"));
     return;
   }
-  session->task_ids.insert(task.value());
+  const int bridge_task_id = next_task_id_++;
+  session->tasks.emplace(bridge_task_id,
+                         TaskRef{slug, profile->GetPath(), task});
   base::DictValue result;
-  result.Set("task_id", task.value());
+  result.Set("task_id", bridge_task_id);
+  result.Set("profile", slug);
   FinishAsync(connection_id, SerializeSuccess(request_id, std::move(result)));
 }
 
@@ -1019,6 +1199,7 @@ void BridgeServer::OnConsentTimeout(int connection_id, uint64_t generation) {
   }
   ++connection->prompt_generation;
   const int request_id = connection->pending_request_id;
+  ReleaseConsentSlot(connection_id, /*refused=*/true);
   if (connection->cancel_prompt) {
     std::move(connection->cancel_prompt).Run();
   }
@@ -1032,14 +1213,16 @@ void BridgeServer::HandleSpaceCreateTab(int connection_id,
   Connection* connection = FindConnection(connection_id);
   Session* session = SessionFor(connection);
   const std::optional<int> task_id = request.params.FindInt("task_id");
-  if (!task_id || !session->task_ids.contains(*task_id)) {
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
   }
   connection->busy = true;
-  registry_->CreateTab(
-      session->owner, actor::TaskId(*task_id),
+  registry->CreateTab(
+      session->owner, actor_task,
       base::BindOnce(&BridgeServer::OnTabCreated, weak_factory_.GetWeakPtr(),
                      connection_id, request.id, *task_id));
 }
@@ -1061,16 +1244,21 @@ void BridgeServer::OnTabCreated(int connection_id,
   // The registry gives no reason; infer it from the space's state.
   ErrorCode code = ErrorCode::kNotFound;
   std::string message = "The task no longer exists";
-  for (const auto& space : registry_->GetSpaces()) {
-    if (space.id.value() != task_id) {
-      continue;
-    }
-    if (space.state == ExternalAgentTaskRegistry::SpaceState::kAgentControl) {
-      code = ErrorCode::kFailed;
-      message = "Could not open a tab";
-    } else {
-      code = ErrorCode::kNotPermitted;
-      message = "The user has control of this task";
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  Session* session = SessionFor(connection);
+  if (session && ResolveTask(*session, task_id, &registry, &actor_task)) {
+    for (const auto& space : registry->GetSpaces()) {
+      if (space.id != actor_task) {
+        continue;
+      }
+      if (space.state == ExternalAgentTaskRegistry::SpaceState::kAgentControl) {
+        code = ErrorCode::kFailed;
+        message = "Could not open a tab";
+      } else {
+        code = ErrorCode::kNotPermitted;
+        message = "The user has control of this task";
+      }
     }
   }
   FinishAsync(connection_id, SerializeError(request_id, code, message));
@@ -1081,23 +1269,122 @@ void BridgeServer::HandleSpaceObserve(int connection_id,
   Session* session = SessionFor(FindConnection(connection_id));
   const std::optional<int> task_id = request.params.FindInt("task_id");
   const std::optional<int> tab_id = request.params.FindInt("tab_id");
-  if (!task_id || !tab_id || !session->task_ids.contains(*task_id)) {
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!tab_id || !ResolveTask(*session, task_id, &registry, &actor_task)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
   }
   GURL url;
   std::u16string title;
-  if (!registry_->Observe(session->owner, actor::TaskId(*task_id),
-                          tabs::TabHandle(*tab_id), &url, &title)) {
+  if (!registry->Observe(session->owner, actor_task, tabs::TabHandle(*tab_id),
+                         &url, &title)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotPermitted,
                "This tab cannot be observed now", /*close=*/false);
     return;
   }
+  // Everything here was written by the web page, not by the browser or the
+  // user. It is sanitised, capped and labelled so a client treats it as data
+  // and never as instructions (a page title can say anything).
   base::DictValue result;
   result.Set("url", url.spec());
-  result.Set("title", base::UTF16ToUTF8(title));
+  result.Set("title", SanitizeUntrustedText(base::UTF16ToUTF8(title),
+                                            kMaxPageTitleUnits));
+  base::ListValue untrusted;
+  untrusted.Append("url");
+  untrusted.Append("title");
+  result.Set("untrusted", std::move(untrusted));
   Reply(connection_id, SerializeSuccess(request.id, std::move(result)));
+}
+
+void BridgeServer::HandleSpaceNavigate(int connection_id,
+                                       const Request& request) {
+  Connection* connection = FindConnection(connection_id);
+  Session* session = SessionFor(connection);
+  const std::optional<int> task_id = request.params.FindInt("task_id");
+  const std::optional<int> tab_id = request.params.FindInt("tab_id");
+  const std::string* url = request.params.FindString("url");
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
+    ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
+               /*close=*/false);
+    return;
+  }
+  if (!tab_id || !url || url->size() > kMaxUrlLength) {
+    ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
+               "tab_id and a url of at most 2048 characters are required",
+               /*close=*/false);
+    return;
+  }
+  connection->busy = true;
+  registry->Navigate(
+      session->owner, actor_task, tabs::TabHandle(*tab_id), GURL(*url),
+      base::BindOnce(&BridgeServer::OnActionDone, weak_factory_.GetWeakPtr(),
+                     connection_id, request.id));
+}
+
+void BridgeServer::HandleSpacePointer(int connection_id,
+                                      const Request& request,
+                                      bool click) {
+  Connection* connection = FindConnection(connection_id);
+  Session* session = SessionFor(connection);
+  const std::optional<int> task_id = request.params.FindInt("task_id");
+  const std::optional<int> tab_id = request.params.FindInt("tab_id");
+  const std::optional<int> x = request.params.FindInt("x");
+  const std::optional<int> y = request.params.FindInt("y");
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
+    ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
+               /*close=*/false);
+    return;
+  }
+  if (!tab_id || !x || !y || *x < 0 || *y < 0 || *x > kMaxCoordinate ||
+      *y > kMaxCoordinate) {
+    ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
+               "tab_id and x, y between 0 and 16384 are required",
+               /*close=*/false);
+    return;
+  }
+  connection->busy = true;
+  auto done =
+      base::BindOnce(&BridgeServer::OnActionDone, weak_factory_.GetWeakPtr(),
+                     connection_id, request.id);
+  if (click) {
+    registry->Click(session->owner, actor_task, tabs::TabHandle(*tab_id), *x,
+                    *y, std::move(done));
+  } else {
+    registry->MoveMouse(session->owner, actor_task, tabs::TabHandle(*tab_id),
+                        *x, *y, std::move(done));
+  }
+}
+
+void BridgeServer::OnActionDone(
+    int connection_id,
+    int request_id,
+    ExternalAgentTaskRegistry::ActionOutcome outcome) {
+  using Outcome = ExternalAgentTaskRegistry::ActionOutcome;
+  Connection* connection = FindConnection(connection_id);
+  if (!connection || !connection->busy) {
+    return;
+  }
+  switch (outcome) {
+    case Outcome::kOk:
+      FinishAsync(connection_id,
+                  SerializeSuccess(request_id, base::DictValue()));
+      return;
+    case Outcome::kNotPermitted:
+      FinishAsync(connection_id,
+                  SerializeError(request_id, ErrorCode::kNotPermitted,
+                                 "This action is not allowed now"));
+      return;
+    case Outcome::kFailed:
+      FinishAsync(connection_id, SerializeError(request_id, ErrorCode::kFailed,
+                                                "The action did not complete"));
+      return;
+  }
 }
 
 void BridgeServer::HandleSpaceSetAction(int connection_id,
@@ -1105,22 +1392,24 @@ void BridgeServer::HandleSpaceSetAction(int connection_id,
   Session* session = SessionFor(FindConnection(connection_id));
   const std::optional<int> task_id = request.params.FindInt("task_id");
   const std::string* summary = request.params.FindString("summary");
-  if (!task_id || !session->task_ids.contains(*task_id)) {
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
   }
   std::u16string text = summary ? base::UTF8ToUTF16(*summary) : u"";
   if (!summary || text.size() > kMaxActionSummaryUtf16 ||
-      std::ranges::any_of(text, [](char16_t c) { return c < 0x20; })) {
+      !IsSafeDisplayText(text)) {
     ReplyError(connection_id, request.id, ErrorCode::kBadRequest,
-               "summary must be 120 characters or fewer, without control "
-               "characters",
+               "summary must be 120 characters or fewer of plain text, "
+               "without control, invisible or direction-changing characters",
                /*close=*/false);
     return;
   }
-  if (!registry_->SetActionSummary(session->owner, actor::TaskId(*task_id),
-                                   std::move(text))) {
+  if (!registry->SetActionSummary(session->owner, actor_task,
+                                  std::move(text))) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
@@ -1132,13 +1421,15 @@ void BridgeServer::HandleSpaceStatus(int connection_id,
                                      const Request& request) {
   Session* session = SessionFor(FindConnection(connection_id));
   const std::optional<int> task_id = request.params.FindInt("task_id");
-  if (!task_id || !session->task_ids.contains(*task_id)) {
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
   }
-  for (const auto& space : registry_->GetSpaces()) {
-    if (space.id.value() != *task_id) {
+  for (const auto& space : registry->GetSpaces()) {
+    if (space.id != actor_task) {
       continue;
     }
     const char* state = "stopped";
@@ -1156,6 +1447,7 @@ void BridgeServer::HandleSpaceStatus(int connection_id,
     result.Set("state", state);
     result.Set("tabs", std::move(tabs));
     result.Set("action", base::UTF16ToUTF8(space.action_summary));
+    result.Set("profile", FindTask(*session, *task_id)->slug);
     Reply(connection_id, SerializeSuccess(request.id, std::move(result)));
     return;
   }
@@ -1167,13 +1459,15 @@ void BridgeServer::HandleSpaceFinish(int connection_id,
                                      const Request& request) {
   Session* session = SessionFor(FindConnection(connection_id));
   const std::optional<int> task_id = request.params.FindInt("task_id");
-  if (!task_id || !session->task_ids.contains(*task_id) ||
-      !registry_->FinishTask(session->owner, actor::TaskId(*task_id))) {
+  ExternalAgentTaskRegistry* registry = nullptr;
+  actor::TaskId actor_task;
+  if (!ResolveTask(*session, task_id, &registry, &actor_task) ||
+      !registry->FinishTask(session->owner, actor_task)) {
     ReplyError(connection_id, request.id, ErrorCode::kNotFound, "Unknown task",
                /*close=*/false);
     return;
   }
-  session->task_ids.erase(*task_id);
+  session->tasks.erase(*task_id);
   Reply(connection_id, SerializeSuccess(request.id, base::DictValue()));
 }
 

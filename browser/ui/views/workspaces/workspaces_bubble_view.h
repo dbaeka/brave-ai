@@ -6,20 +6,22 @@
 #ifndef BRAVE_BROWSER_UI_VIEWS_WORKSPACES_WORKSPACES_BUBBLE_VIEW_H_
 #define BRAVE_BROWSER_UI_VIEWS_WORKSPACES_WORKSPACES_BUBBLE_VIEW_H_
 
-#include <map>
+#include <memory>
 #include <string>
 
-#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
-#include "base/time/time.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/view.h"
 
 class Profile;
+
+namespace workspaces {
+class AgentSpacesModel;
+}
 
 // Bubble that lists the saved workspaces ("spaces") for the active profile and
 // exposes actions to restore, delete, or save a new one. The bubble is the
@@ -51,11 +53,7 @@ class WorkspacesBubbleView : public views::BubbleDialogDelegate {
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
   void RebuildAgentSpaces();
   void ScheduleAgentSpacesRefresh();
-  void OnAgentSpaceSelected(int task_id);
-  void OnAgentSpaceControl(int task_id, bool resume);
-  void OnAgentSpaceStop(int task_id);
   void OnAgentOverview();
-  void ClearResumeRefused(int task_id);
 #endif
 
   const raw_ptr<Profile> profile_;
@@ -63,8 +61,7 @@ class WorkspacesBubbleView : public views::BubbleDialogDelegate {
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
   // Owned by the contents view tree; holds the rows rebuilt on each change.
   raw_ptr<views::View> agent_container_ = nullptr;
-  base::CallbackListSubscription spaces_changed_subscription_;
-  std::map<int, base::TimeTicks> resume_refused_until_;
+  std::unique_ptr<workspaces::AgentSpacesModel> agent_model_;
 #endif
   base::WeakPtrFactory<WorkspacesBubbleView> weak_factory_{this};
 };

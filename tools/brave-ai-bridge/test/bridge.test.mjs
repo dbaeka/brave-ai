@@ -51,7 +51,7 @@ async function fixture(handler = async (req) => defaultResult(req)) {
 }
 function defaultResult(req) {
   if (req.method === 'hello') return { result: { protocol: 1, browser_version: 'test', session, resumed: Boolean(req.params.session) } };
-  if (req.method === 'session.close' || req.method === 'space.setAction' || req.method === 'space.finish') return { result: {} };
+  if (['session.close', 'space.setAction', 'space.finish', 'space.navigate', 'space.moveMouse', 'space.click'].includes(req.method)) return { result: {} };
   if (req.method === 'space.create') return { result: { task_id: 'task-1' } };
   if (req.method === 'space.createTab') return { result: { tab_id: 7 } };
   if (req.method === 'space.observe') return { result: { url: 'https://example.com/', title: 'Example' } };
@@ -172,6 +172,46 @@ test('CLI rejects unknown flags with nonzero status and human stderr', async () 
     assert.equal(result.code, 1);
     assert.match(result.stderr, /Unknown flag: --wat/);
     assert.equal(result.stdout, '');
+  } finally { await f.close(); }
+});
+
+test('CLI sends ids and coordinates as integers, not strings', async () => {
+  const f = await fixture();
+  const env = { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir };
+  try {
+    for (const args of [
+      ['observe', '--task', '5', '--tab', '9'],
+      ['navigate', '--task', '5', '--tab', '9', '--url', 'https://example.com/a'],
+      ['move', '--task', '5', '--tab', '9', '--x', '10', '--y', '20'],
+      ['click', '--task', '5', '--tab', '9', '--x', '10', '--y', '20'],
+    ]) {
+      const result = await runCli(args, env);
+      assert.equal(result.code, 0, `${args[0]}: ${result.stderr}`);
+    }
+    const sent = Object.fromEntries(f.requests.filter((r) => r.method !== 'hello').map((r) => [r.method, r.params]));
+    assert.deepEqual(sent['space.observe'], { task_id: 5, tab_id: 9 });
+    assert.deepEqual(sent['space.navigate'], { task_id: 5, tab_id: 9, url: 'https://example.com/a' });
+    assert.deepEqual(sent['space.moveMouse'], { task_id: 5, tab_id: 9, x: 10, y: 20 });
+    assert.deepEqual(sent['space.click'], { task_id: 5, tab_id: 9, x: 10, y: 20 });
+    const bad = await runCli(['click', '--task', 'five', '--tab', '9', '--x', '1', '--y', '2'], env);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /--task must be a non-negative integer/);
+  } finally { await f.close(); }
+});
+
+test('space create sends the profile only when given, and rejects bad names', async () => {
+  const f = await fixture();
+  const env = { BRAVE_AI_BRIDGE_FILE: f.discovery, HOME: f.dir };
+  try {
+    assert.equal((await runCli(['space', 'create', '--name', 'A', '--origin', 'https://example.com'], env)).code, 0);
+    assert.equal((await runCli(['space', 'create', '--name', 'B', '--origin', 'https://example.com', '--profile', 'work'], env)).code, 0);
+    const created = f.requests.filter((r) => r.method === 'space.create').map((r) => r.params);
+    assert.deepEqual(created[0], { name: 'A', origin: 'https://example.com' });
+    assert.deepEqual(created[1], { name: 'B', origin: 'https://example.com', profile: 'work' });
+    const bad = await runCli(['space', 'create', '--name', 'C', '--origin', 'https://example.com', '--profile', 'Not Valid'], env);
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /--profile must be/);
+    assert.equal(f.requests.filter((r) => r.method === 'space.create').length, 2);
   } finally { await f.close(); }
 });
 

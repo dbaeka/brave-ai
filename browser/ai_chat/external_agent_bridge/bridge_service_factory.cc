@@ -6,10 +6,13 @@
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_service_factory.h"
 
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_service.h"
 #include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
 #include "brave/components/ai_chat/core/common/features.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
 #include "chrome/browser/profiles/profile.h"
 
 namespace ai_chat::external_agent_bridge {
@@ -32,6 +35,13 @@ BridgeServiceFactory::BuildServiceInstanceForBrowserContext(
     content::BrowserContext* context) const {
   Profile* profile = Profile::FromBrowserContext(context);
   if (!features::IsAIChatAgentProfileEnabled() || !profile->IsAIChatAgent()) {
+    return nullptr;
+  }
+  // One bridge serves every isolated agent profile; it is hosted by the
+  // default one and routes spaces to the others.
+  std::optional<std::string> slug =
+      brave::GetAIChatAgentProfileSlug(profile->GetPath());
+  if (!slug || !slug->empty()) {
     return nullptr;
   }
   return std::make_unique<BridgeService>(profile);

@@ -24,6 +24,16 @@ function flags(args, allowed, required = allowed) {
   return values;
 }
 
+// The bridge takes integers; flags arrive as strings.
+function integers(values, names) {
+  for (const name of names) {
+    if (!Object.hasOwn(values, name)) continue;
+    if (!/^\d{1,9}$/.test(values[name])) throw new Error(`--${name} must be a non-negative integer`);
+    values[name] = Number(values[name]);
+  }
+  return values;
+}
+
 async function createConnectedClient() {
   const store = new SessionStore();
   const session = await store.load(clientName);
@@ -38,7 +48,7 @@ async function createConnectedClient() {
 
 async function main(args) {
   const command = args.shift();
-  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|action|status|finish|session|run|skill|version>');
+  if (!command) throw new Error('Usage: brave-ai <hello|space|tab|observe|navigate|move|click|action|status|finish|session|run|skill|version>');
   if (command === 'skill') {
     if (args.length) throw new Error(`Unknown argument: ${args[0]}`);
     process.stdout.write(await fs.readFile(path.join(root, 'guide/GUIDE.md'), 'utf8'));
@@ -70,14 +80,21 @@ async function main(args) {
   } else if (command === 'space') {
     operation = args.shift();
     if (operation !== 'create') throw new Error(`Unknown space command: ${operation ?? ''}`);
-    parsed = flags(args, ['name', 'origin']);
+    parsed = flags(args, ['name', 'origin', 'profile'], ['name', 'origin']);
+    // A named profile is its own isolated, persistent browser session; omit it
+    // for the default AI browsing profile.
+    if (Object.hasOwn(parsed, 'profile') && !/^[a-z0-9][a-z0-9-]{0,23}$/.test(parsed.profile)) {
+      throw new Error('--profile must be 1-24 characters of a-z, 0-9 and -');
+    }
   } else if (command === 'tab') {
     operation = args.shift();
     if (operation !== 'create') throw new Error(`Unknown tab command: ${operation ?? ''}`);
-    parsed = flags(args, ['task']);
+    parsed = integers(flags(args, ['task']), ['task']);
   } else if (command === 'observe' || command === 'status' || command === 'finish') {
-    parsed = flags(args, command === 'observe' ? ['task', 'tab'] : ['task']);
-  } else if (command === 'action') parsed = flags(args, ['task', 'summary']);
+    parsed = integers(flags(args, command === 'observe' ? ['task', 'tab'] : ['task']), ['task', 'tab']);
+  } else if (command === 'action') parsed = integers(flags(args, ['task', 'summary']), ['task']);
+  else if (command === 'navigate') parsed = integers(flags(args, ['task', 'tab', 'url']), ['task', 'tab']);
+  else if (command === 'move' || command === 'click') parsed = integers(flags(args, ['task', 'tab', 'x', 'y']), ['task', 'tab', 'x', 'y']);
   else if (command === 'session') {
     operation = args.shift();
     if (operation !== 'close' || args.length) throw new Error(`Unknown session command: ${operation ?? ''}`);
@@ -93,7 +110,10 @@ async function main(args) {
       const method = { observe: 'space.observe', status: 'space.status', finish: 'space.finish' }[command];
       result = await client.call(method, command === 'observe' ? { task_id: parsed.task, tab_id: parsed.tab } : { task_id: parsed.task });
     } else if (command === 'action') result = await client.call('space.setAction', { task_id: parsed.task, summary: parsed.summary });
-    else {
+    else if (command === 'navigate') result = await client.call('space.navigate', { task_id: parsed.task, tab_id: parsed.tab, url: parsed.url }, { timeout: 60_000 });
+    else if (command === 'move' || command === 'click') {
+      result = await client.call(command === 'move' ? 'space.moveMouse' : 'space.click', { task_id: parsed.task, tab_id: parsed.tab, x: parsed.x, y: parsed.y }, { timeout: 60_000 });
+    } else {
       result = await client.call('session.close', {});
       await store.clear(clientName);
     }

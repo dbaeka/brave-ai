@@ -37,120 +37,97 @@
 #include "ui/views/widget/widget.h"
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-#include "base/time/time.h"
-#include "brave/browser/ai_chat/external_agent_task_registry.h"
-#include "brave/browser/ai_chat/external_agent_task_registry_factory.h"
-#include "brave/browser/ui/views/workspaces/agent_space_card_view.h"
-#include "brave/browser/ui/views/workspaces/agent_spaces_overview_dialog.h"
+#include "brave/browser/ui/views/workspaces/agent_space_menu_row.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_model.h"
+#include "brave/browser/ui/views/workspaces/agent_spaces_pane.h"
+#include "brave/components/ai_chat/core/common/features.h"
 #include "brave/ui/color/nala/nala_color_id.h"
-#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/views/frame/browser_view.h"
 #include "components/grit/brave_components_strings.h"
-#include "content/public/browser/web_contents.h"
-#include "ui/base/base_window.h"
-#include "ui/gfx/text_elider.h"
+#include "ui/views/layout/flex_layout_types.h"
+#include "ui/views/layout/flex_layout_view.h"
 #endif
 
 WorkspacesBubbleView::~WorkspacesBubbleView() = default;
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+namespace {
+
+// The browser window the bubble is anchored in; null without one.
+BrowserWindowInterface* AnchorBrowser(views::View* anchor) {
+  views::Widget* widget = anchor ? anchor->GetWidget() : nullptr;
+  BrowserView* browser_view = widget
+                                  ? BrowserView::GetBrowserViewForNativeWindow(
+                                        widget->GetNativeWindow())
+                                  : nullptr;
+  return browser_view ? browser_view->browser() : nullptr;
+}
+
+}  // namespace
+
 void WorkspacesBubbleView::RebuildAgentSpaces() {
-  auto* registry =
-      ai_chat::ExternalAgentTaskRegistryFactory::GetForProfile(profile_);
-  if (!agent_container_ || !registry) {
+  if (!agent_container_ || !agent_model_) {
     return;
   }
   agent_container_->RemoveAllChildViews();
-  const auto spaces = registry->GetSpaces();
-  views::View* agent_container = agent_container_.get();
-  agent_container->SetLayoutManager(std::make_unique<views::BoxLayout>(
-      views::BoxLayout::Orientation::kVertical, gfx::Insets(8), 4));
-  auto* heading = agent_container->AddChildView(std::make_unique<views::Label>(
-      l10n_util::GetStringUTF16(IDS_AGENT_SPACES_HEADING)));
-  heading->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  agent_container->AddChildView(std::make_unique<views::MdTextButton>(
-      base::BindRepeating(&WorkspacesBubbleView::OnAgentOverview,
-                          weak_factory_.GetWeakPtr()),
-      l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_BUTTON)));
-  if (spaces.empty()) {
-    auto* empty = agent_container->AddChildView(std::make_unique<views::Label>(
-        l10n_util::GetStringUTF16(IDS_AGENT_SPACES_EMPTY)));
-    empty->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-  }
-  for (const auto& space : spaces) {
-    auto* row = agent_container->AddChildView(std::make_unique<views::View>());
-    row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-    const int task_id = space.id.value();
-    auto* name = row->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&WorkspacesBubbleView::OnAgentSpaceSelected,
-                            weak_factory_.GetWeakPtr(), task_id),
-        space.name));
-    name->SetElideBehavior(gfx::ELIDE_TAIL);
-    name->SetTooltipText(space.name);
-    name->SetEnabled(!space.tabs.empty());
+  const auto entries = agent_model_->GetEntries();
+  // The section is for windows where agents are at work, and for the agent
+  // browsing windows themselves, where it explains the empty state.
+  const bool show = !entries.empty() || profile_->IsAIChatAgent();
+  agent_container_->SetVisible(show);
+  if (show) {
+    agent_container_->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(6, 8), 2));
 
-    int status_id = IDS_AGENT_SPACE_USER_OWNED;
-    if (space.state ==
-        ai_chat::ExternalAgentTaskRegistry::SpaceState::kAgentControl) {
-      status_id = IDS_AGENT_SPACE_RUNNING;
-    } else if (space.state ==
-               ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserControl) {
-      status_id = IDS_AGENT_SPACE_TAKEOVER;
-    }
-    auto* status = row->AddChildView(
-        std::make_unique<views::Label>(l10n_util::GetStringUTF16(status_id)));
-    status->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    auto refused = resume_refused_until_.find(task_id);
-    const bool show_resume_refused = refused != resume_refused_until_.end() &&
-                                     refused->second > base::TimeTicks::Now();
-    if (show_resume_refused) {
-      auto* message = row->AddChildView(std::make_unique<views::Label>(
-          l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RESUME_REFUSED)));
-      message->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-      message->SetEnabledColor(nala::kColorSystemfeedbackWarningText);
-    }
-    if (show_resume_refused) {
-      status->SetEnabledColor(nala::kColorSystemfeedbackWarningText);
-    } else if (space.state ==
-               ai_chat::ExternalAgentTaskRegistry::SpaceState::kAgentControl) {
-      status->SetEnabledColor(nala::kColorSystemfeedbackInfoText);
-    } else if (space.state ==
-               ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserControl) {
-      status->SetEnabledColor(nala::kColorSystemfeedbackWarningText);
-    }
+    auto* header =
+        agent_container_->AddChildView(std::make_unique<views::View>());
+    auto* header_layout =
+        header->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal));
+    header_layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    auto* heading = header->AddChildView(std::make_unique<views::Label>(
+        l10n_util::GetStringUTF16(IDS_AGENT_SPACES_HEADING)));
+    heading->SetSubpixelRenderingEnabled(false);
+    heading->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+    heading->SetEnabledColor(nala::kColorTextPrimary);
+    heading->SetFontList(
+        heading->font_list().DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
+    heading->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(0, 10, 0, 0));
+    header_layout->SetFlexForView(heading, 1);
+    auto* overview = header->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&WorkspacesBubbleView::OnAgentOverview,
+                            weak_factory_.GetWeakPtr()),
+        l10n_util::GetStringUTF16(IDS_AGENT_OVERVIEW_BUTTON)));
+    overview->SetStyle(ui::ButtonStyle::kText);
 
-    if (space.state !=
-        ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserOwned) {
-      auto* actions = row->AddChildView(std::make_unique<views::View>());
-      actions->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
-      const bool resume =
-          space.state ==
-          ai_chat::ExternalAgentTaskRegistry::SpaceState::kUserControl;
-      actions->AddChildView(std::make_unique<views::MdTextButton>(
-          base::BindRepeating(&WorkspacesBubbleView::OnAgentSpaceControl,
-                              weak_factory_.GetWeakPtr(), task_id, resume),
-          l10n_util::GetStringUTF16(resume
-                                        ? IDS_AGENT_SPACE_RETURN_BUTTON
-                                        : IDS_AGENT_SPACE_TAKE_OVER_BUTTON)));
-      actions->AddChildView(std::make_unique<views::MdTextButton>(
-          base::BindRepeating(&WorkspacesBubbleView::OnAgentSpaceStop,
-                              weak_factory_.GetWeakPtr(), task_id),
-          l10n_util::GetStringUTF16(IDS_AGENT_SPACE_STOP_BUTTON)));
+    if (entries.empty()) {
+      auto* empty =
+          agent_container_->AddChildView(std::make_unique<views::Label>(
+              l10n_util::GetStringUTF16(IDS_AGENT_SPACES_EMPTY)));
+      empty->SetSubpixelRenderingEnabled(false);
+      empty->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+      empty->SetEnabledColor(nala::kColorTextSecondary);
+      empty->SetProperty(views::kMarginsKey, gfx::Insets::TLBR(2, 10, 6, 0));
+    }
+    BrowserWindowInterface* from = AnchorBrowser(GetAnchorView());
+    for (const auto& entry : entries) {
+      agent_container_->AddChildView(
+          std::make_unique<workspaces::AgentSpaceMenuRow>(
+              entry, from,
+              base::BindRepeating(
+                  [](base::WeakPtr<WorkspacesBubbleView> bubble) {
+                    if (bubble && bubble->GetWidget()) {
+                      bubble->GetWidget()->Close();
+                    }
+                  },
+                  weak_factory_.GetWeakPtr())));
     }
   }
-  for (const auto& [task_id, expiration] : resume_refused_until_) {
-    const bool task_is_present = std::ranges::any_of(
-        spaces,
-        [task_id](const auto& space) { return space.id.value() == task_id; });
-    if (!task_is_present && expiration > base::TimeTicks::Now()) {
-      auto* message =
-          agent_container->AddChildView(std::make_unique<views::Label>(
-              l10n_util::GetStringUTF16(IDS_AGENT_SPACE_RESUME_REFUSED)));
-      message->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-      message->SetEnabledColor(nala::kColorSystemfeedbackWarningText);
-    }
+  // The section can appear or disappear while the menu is open.
+  if (GetWidget()) {
+    SizeToContents();
   }
 }
 
@@ -221,10 +198,9 @@ WorkspacesBubbleView::WorkspacesBubbleView(
   }
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-  if (auto* registry =
-          ai_chat::ExternalAgentTaskRegistryFactory::GetForProfile(profile)) {
+  if (ai_chat::features::IsAIChatAgentProfileEnabled()) {
     agent_container_ = contents->AddChildView(std::make_unique<views::View>());
-    spaces_changed_subscription_ = registry->AddSpacesChangedCallback(
+    agent_model_ = std::make_unique<workspaces::AgentSpacesModel>(
         base::BindRepeating(&WorkspacesBubbleView::ScheduleAgentSpacesRefresh,
                             weak_factory_.GetWeakPtr()));
     RebuildAgentSpaces();
@@ -266,58 +242,13 @@ WorkspacesBubbleView::WorkspacesBubbleView(
 }
 
 #if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
-void WorkspacesBubbleView::OnAgentSpaceSelected(int task_id) {
-  workspaces::ActivateAgentSpace(profile_, task_id, GetWidget());
-}
-
-// The spaces list refreshes from the registry's change callback, so these
-// only issue the request.
-void WorkspacesBubbleView::OnAgentSpaceControl(int task_id, bool resume) {
-  auto* registry =
-      ai_chat::ExternalAgentTaskRegistryFactory::GetForProfile(profile_);
-  if (!registry) {
+void WorkspacesBubbleView::OnAgentOverview() {
+  BrowserWindowInterface* browser = AnchorBrowser(GetAnchorView());
+  if (!browser || !workspaces::AgentSpacesPane::Show(browser)) {
     return;
   }
-  const actor::TaskId id(task_id);
-  if (resume) {
-    if (!registry->ResumeFromUser(id)) {
-      resume_refused_until_[task_id] =
-          base::TimeTicks::Now() + base::Seconds(4);
-      ScheduleAgentSpacesRefresh();
-      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
-          FROM_HERE,
-          base::BindOnce(&WorkspacesBubbleView::ClearResumeRefused,
-                         weak_factory_.GetWeakPtr(), task_id),
-          base::Seconds(4));
-    }
-  } else {
-    registry->PauseForUser(id);
-  }
-}
-
-void WorkspacesBubbleView::ClearResumeRefused(int task_id) {
-  auto it = resume_refused_until_.find(task_id);
-  if (it != resume_refused_until_.end() &&
-      it->second <= base::TimeTicks::Now()) {
-    resume_refused_until_.erase(it);
-    ScheduleAgentSpacesRefresh();
-  }
-}
-
-void WorkspacesBubbleView::OnAgentOverview() {
-  auto* anchor_widget =
-      GetAnchorView() ? GetAnchorView()->GetWidget() : nullptr;
-  workspaces::AgentSpacesOverviewDialog::Show(
-      profile_,
-      anchor_widget ? anchor_widget->GetNativeWindow() : gfx::NativeWindow());
-}
-
-void WorkspacesBubbleView::OnAgentSpaceStop(int task_id) {
-  auto* registry =
-      ai_chat::ExternalAgentTaskRegistryFactory::GetForProfile(profile_);
-  if (registry) {
-    registry->StopForUser(actor::TaskId(task_id));
-  }
+  // The pane takes over from the menu.
+  GetWidget()->Close();
 }
 #endif
 

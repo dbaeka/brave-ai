@@ -44,6 +44,7 @@ class ConsentDialog : public views::DialogDelegate {
   ConsentDialog(const std::string& client,
                 const std::string& origin,
                 const std::string& task,
+                const std::string& profile_label,
                 base::RepeatingCallback<void(bool)> resolve) {
     // The ConsentRequest that owns this dialog also owns its widget.
     SetOwnershipOfNewWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
@@ -67,7 +68,8 @@ class ConsentDialog : public views::DialogDelegate {
     auto* body = contents->AddChildView(
         std::make_unique<views::Label>(l10n_util::GetStringFUTF16(
             IDS_AGENT_BRIDGE_CONSENT_BODY, base::UTF8ToUTF16(client),
-            base::UTF8ToUTF16(origin), base::UTF8ToUTF16(task))));
+            base::UTF8ToUTF16(origin), base::UTF8ToUTF16(task),
+            base::UTF8ToUTF16(profile_label))));
     body->SetMultiLine(true);
     body->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     body->SetMaximumWidth(kDialogBodyWidth);
@@ -85,10 +87,11 @@ class ConsentRequest {
                                  const std::string& client,
                                  const std::string& origin,
                                  const std::string& task,
+                                 const std::string& profile_label,
                                  BridgeConsentPrompter::Callback callback) {
     // Owns itself; see OnClosed().
-    auto* request =
-        new ConsentRequest(parent, client, origin, task, std::move(callback));
+    auto* request = new ConsentRequest(parent, client, origin, task,
+                                       profile_label, std::move(callback));
     return base::BindOnce(&ConsentRequest::Dismiss,
                           request->weak_factory_.GetWeakPtr());
   }
@@ -100,12 +103,14 @@ class ConsentRequest {
                  const std::string& client,
                  const std::string& origin,
                  const std::string& task,
+                 const std::string& profile_label,
                  BridgeConsentPrompter::Callback callback)
       : callback_(std::move(callback)),
         dialog_(std::make_unique<ConsentDialog>(
             client,
             origin,
             task,
+            profile_label,
             base::BindRepeating(&ConsentRequest::Resolve,
                                 base::Unretained(this)))) {
     widget_.reset(constrained_window::CreateBrowserModalDialogViews(
@@ -161,6 +166,7 @@ class ProductionConsentPrompter : public BridgeConsentPrompter {
                            std::string client_name,
                            std::string origin,
                            std::string task_name,
+                           std::string profile_label,
                            Callback callback) override {
     std::optional<gfx::NativeWindow> parent = FindParentWindow();
     if (!parent) {
@@ -170,7 +176,7 @@ class ProductionConsentPrompter : public BridgeConsentPrompter {
       return base::DoNothing();
     }
     return ConsentRequest::Start(*parent, client_name, origin, task_name,
-                                 std::move(callback));
+                                 profile_label, std::move(callback));
   }
 };
 

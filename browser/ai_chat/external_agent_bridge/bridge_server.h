@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "base/containers/circular_deque.h"
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
@@ -23,13 +24,10 @@
 #include "base/timer/timer.h"
 #include "base/unguessable_token.h"
 #include "brave/browser/ai_chat/external_agent_bridge/bridge_protocol.h"
+#include "brave/browser/ai_chat/external_agent_task_registry.h"
 #include "components/tabs/public/tab_interface.h"
 
 class Profile;
-
-namespace ai_chat {
-class ExternalAgentTaskRegistry;
-}  // namespace ai_chat
 
 namespace ai_chat::external_agent_bridge {
 
@@ -85,10 +83,21 @@ class BridgeServer {
   bool serving() const { return serving_; }
   const Endpoint& endpoint_for_testing() const { return endpoint_; }
   size_t session_count_for_testing() const { return sessions_.size(); }
+  // The actor task and the profile slug behind a bridge task id, if any
+  // session has it.
+  struct ResolvedTaskForTesting {
+    actor::TaskId actor_task;
+    std::string slug;
+  };
+  std::optional<ResolvedTaskForTesting> ResolveTaskForTesting(
+      int bridge_task_id) const;
 
  private:
   struct Session;
   struct Connection;
+  // Where a bridge task lives: spaces of one client can be spread over several
+  // isolated agent profiles, each with its own registry.
+  struct TaskRef;
 
   void OnPrepared(PreparedBridge prepared);
   void OnListening(bool listening);
@@ -104,6 +113,14 @@ class BridgeServer {
   void HandleSpaceCreate(int connection_id, const Request& request);
   void HandleSpaceCreateTab(int connection_id, const Request& request);
   void HandleSpaceObserve(int connection_id, const Request& request);
+  void HandleSpaceNavigate(int connection_id, const Request& request);
+  // space.moveMouse and space.click.
+  void HandleSpacePointer(int connection_id,
+                          const Request& request,
+                          bool click);
+  void OnActionDone(int connection_id,
+                    int request_id,
+                    ExternalAgentTaskRegistry::ActionOutcome outcome);
   void HandleSpaceSetAction(int connection_id, const Request& request);
   void HandleSpaceStatus(int connection_id, const Request& request);
   void HandleSpaceFinish(int connection_id, const Request& request);
@@ -112,10 +129,19 @@ class BridgeServer {
   void OnConsentAnswer(int connection_id,
                        int request_id,
                        uint64_t generation,
+                       std::string slug,
                        std::string origin,
                        std::string name,
                        bool allow);
   void OnConsentTimeout(int connection_id, uint64_t generation);
+  // The agent profile for the granted task has loaded (or failed to).
+  void OnAgentProfileReady(int connection_id,
+                           int request_id,
+                           uint64_t generation,
+                           std::string slug,
+                           std::string origin,
+                           std::u16string name,
+                           Profile* profile);
   void OnTabCreated(int connection_id,
                     int request_id,
                     int task_id,
@@ -138,6 +164,21 @@ class BridgeServer {
   Connection* FindConnection(int connection_id);
   // The session of an authenticated connection, or null.
   Session* SessionFor(Connection* connection);
+  // The session's task with this bridge id, or null.
+  const TaskRef* FindTask(const Session& session, int bridge_task_id) const;
+  // The registry of the profile the task lives in; null when that profile has
+  // been closed.
+  ExternalAgentTaskRegistry* RegistryFor(const TaskRef& task) const;
+  // Frees the single consent prompt slot if `connection_id` holds it; a
+  // refusal (Deny, close, timeout) counts toward the back-off.
+  void ReleaseConsentSlot(int connection_id, bool refused);
+  // Resolves one of the session's bridge task ids to its registry and actor
+  // task. False when the id is unknown to the session or its profile has been
+  // closed; callers answer not_found.
+  bool ResolveTask(const Session& session,
+                   std::optional<int> bridge_task_id,
+                   ExternalAgentTaskRegistry** registry,
+                   actor::TaskId* actor_task) const;
 
   raw_ptr<Profile> profile_;
   raw_ptr<ExternalAgentTaskRegistry> registry_;
@@ -152,6 +193,13 @@ class BridgeServer {
   base::SequenceBound<BridgeListener> listener_;
   std::map<std::string, std::unique_ptr<Session>> sessions_;
   std::map<int, std::unique_ptr<Connection>> connections_;
+  // Bridge task ids are unique across profiles, so clients never see (or
+  // collide on) the per-profile actor ids.
+  int next_task_id_ = 1;
+  // The connection whose consent prompt is on screen, if any: only one at a
+  // time. Recent refusals pause new requests.
+  int consent_connection_ = 0;
+  base::circular_deque<base::TimeTicks> recent_refusals_;
   base::WeakPtrFactory<BridgeServer> weak_factory_{this};
 };
 

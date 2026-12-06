@@ -995,20 +995,14 @@
       =1 {1 Space}
       other {# Spaces}}
   </message>
-  <message name="IDS_AGENT_OVERVIEW_STOPPED_CHIP" desc="Chip on an overview card for an agent space that was stopped and is now owned by the user">
-    Stopped
-  </message>
   <message name="IDS_AGENT_OVERLAY_ACCESSIBLE_NAME" desc="Accessible name of the floating control bar shown while an agent works in a window">
     Agent task controls
   </message>
-  <message name="IDS_AGENT_OVERVIEW_BUTTON" desc="Button that opens an overview of all agent spaces">
-    Open overview
+  <message name="IDS_AGENT_OVERVIEW_BUTTON" desc="Button in the spaces menu that opens the overview of all agent spaces">
+    Overview
   </message>
-  <message name="IDS_AGENT_OVERVIEW_TITLE" desc="Title of the window listing all agent spaces">
+  <message name="IDS_AGENT_OVERVIEW_TITLE" desc="Title of the overview listing all agent spaces">
     Agent spaces
-  </message>
-  <message name="IDS_AGENT_SPACE_USER_OWNED" desc="Status of a stopped agent space now owned by the user">
-    Your space
   </message>
   <message name="IDS_AGENT_SPACE_TAKE_OVER_BUTTON" desc="Button to take control of an agent space">
     Take over
@@ -1018,6 +1012,48 @@
   </message>
   <message name="IDS_AGENT_SPACE_STOP_BUTTON" desc="Button to stop an agent and keep its space and tabs">
     Stop
+  </message>
+  <message name="IDS_AGENT_PROFILE_DEFAULT_LABEL" desc="Name of the default isolated AI browsing profile, used to say which profile an agent space lives in">
+    AI browsing
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_OPEN" desc="Context menu item that brings an agent space to the front in its window">
+    Open
+  </message>
+  <message name="IDS_AGENT_SPACE_MENU_OPEN_NEW_WINDOW" desc="Context menu item that moves an agent space's tabs into a new window and opens it">
+    Open in new window
+  </message>
+  <message name="IDS_AGENT_INDICATOR_TOOLTIP_SPACE" desc="Tooltip and accessible name of the indicator in the toolbar of an AI browsing window, while the current tab belongs to an agent space">
+    Agent space “<ph name="SPACE">$1<ex>Work inbox</ex></ph>” in the <ph name="PROFILE">$2<ex>work</ex></ph> profile. Click to see all agent spaces.
+  </message>
+  <message name="IDS_AGENT_INDICATOR_TOOLTIP_PROFILE" desc="Tooltip and accessible name of the indicator in the toolbar of an AI browsing window, while the current tab belongs to no agent space">
+    <ph name="PROFILE">$1<ex>work</ex></ph> profile. Click to see all agent spaces.
+  </message>
+  <message name="IDS_AGENT_SPACES_EMPTY_TITLE" desc="Title of the empty state of the agent spaces overview">
+    No agent spaces yet
+  </message>
+  <message name="IDS_AGENT_SPACES_EMPTY_BODY" desc="Explanation in the empty state of the agent spaces overview">
+    When a program you approve opens a space, it shows up here. Each AI browsing profile keeps its own logins and sessions.
+  </message>
+  <message name="IDS_AGENT_OVERVIEW_CLOSE" desc="Accessible name and tooltip of the button that closes the agent spaces overview">
+    Close overview
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_AGENT" desc="Status line of an agent space whose agent is working">
+    Agent is working
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_USER" desc="Status line of an agent space the user has taken over or that is waiting for the user">
+    Waiting for you
+  </message>
+  <message name="IDS_AGENT_SPACE_STATUS_STOPPED" desc="Status line of an agent space that was stopped and now belongs to the user">
+    Stopped
+  </message>
+  <message name="IDS_AGENT_SPACE_SUBTITLE_WITH_DETAIL" desc="Second line of an agent space card: a status or action, then the program that controls the space or the profile it lives in">
+    <ph name="STATUS">$1<ex>Agent is working</ex></ph> · <ph name="DETAIL">$2<ex>claude-code</ex></ph>
+  </message>
+  <message name="IDS_AGENT_SPACES_RUNNING_COUNT" desc="Badge in the agent spaces overview header: how many spaces have an agent working">
+    {COUNT, plural,
+      =0 {None running}
+      =1 {1 running}
+      other {# running}}
   </message>
   <message name="IDS_CHAT_UI_PERMISSION_CHALLENGE_HEADER" desc="Heading for permission challenge" formatter_data="webui=AiChat">
     Security warning
@@ -1158,8 +1194,8 @@
   <message name="IDS_AGENT_BRIDGE_CONSENT_TITLE" desc="Title for consent prompt when an external coding agent requests access to a browser task">
     Allow external agent?
   </message>
-  <message name="IDS_AGENT_BRIDGE_CONSENT_BODY" desc="Names the external client, granted web origin, and task name in an access consent prompt">
-    <ph name="CLIENT">$1<ex>claude-code</ex></ph> requests access to <ph name="ORIGIN">$2<ex>https://example.com</ex></ph> for task “<ph name="TASK">$3<ex>Research</ex></ph>”.
+  <message name="IDS_AGENT_BRIDGE_CONSENT_BODY" desc="Names the external client, granted web origin, task name and the isolated AI browsing profile in an access consent prompt">
+    An external program called “<ph name="CLIENT">$1<ex>claude-code</ex></ph>” wants to control a browser space on <ph name="ORIGIN">$2<ex>https://example.com</ex></ph> for the task “<ph name="TASK">$3<ex>Research</ex></ph>”, in the <ph name="PROFILE">$4<ex>AI browsing (work)</ex></ph> profile. Only allow this if you started it.
   </message>
   <message name="IDS_AGENT_BRIDGE_CONSENT_ALLOW" desc="Allow button on external agent bridge consent dialog">
     Allow

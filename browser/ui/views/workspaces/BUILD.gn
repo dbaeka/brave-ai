@@ -11,8 +11,18 @@ source_set("workspaces") {
     "save_workspace_dialog.h",
     "agent_space_card_view.cc",
     "agent_space_card_view.h",
-    "agent_spaces_overview_dialog.cc",
-    "agent_spaces_overview_dialog.h",
+    "agent_space_context_menu.cc",
+    "agent_space_context_menu.h",
+    "agent_space_indicator.cc",
+    "agent_space_indicator.h",
+    "agent_space_menu_row.cc",
+    "agent_space_menu_row.h",
+    "agent_space_preview.cc",
+    "agent_space_preview.h",
+    "agent_spaces_model.cc",
+    "agent_spaces_model.h",
+    "agent_spaces_pane.cc",
+    "agent_spaces_pane.h",
     "workspace_row_view.cc",
     "workspace_row_view.h",
     "workspaces_bubble_controller.cc",
@@ -25,6 +35,12 @@ source_set("workspaces") {
   # private. The controller is the entry point used by the tab strip region
   # views; the bubble and row views are referenced by browser tests.
   public = [
+    "agent_space_card_view.h",
+    "agent_space_context_menu.h",
+    "agent_space_indicator.h",
+    "agent_space_menu_row.h",
+    "agent_spaces_model.h",
+    "agent_spaces_pane.h",
     "workspace_row_view.h",
     "workspaces_bubble_controller.h",
     "workspaces_bubble_view.h",
@@ -49,14 +65,23 @@ source_set("workspaces") {
   if (enable_brave_ai_chat_agent_profile) {
     deps += [
       "//brave/browser/ai_chat:external_agent_task_registry",
+      "//brave/browser/ui/views/agent_overlay:prefs",
+      "//brave/components/ai_chat/core/common",
       "//brave/components/ai_chat/core/common/buildflags",
+      "//brave/components/constants",
       "//brave/components/resources:strings_grit",
       "//brave/ui/color:nala_color_id",
+      "//chrome/browser/profiles:profile",
       "//chrome/browser/ui/tabs:tab_strip",
-      "//chrome/browser/ui/thumbnails",
+      "//chrome/browser/ui/views/frame:browser_view",
       "//components/prefs",
       "//components/tabs:public",
       "//content/public/browser",
+      "//components/viz/common",
+      "//skia",
+      "//ui/color",
+      "//ui/compositor",
+      "//ui/gfx",
     ]
   }
 }

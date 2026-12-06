@@ -11,7 +11,10 @@
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "third_party/icu/source/common/unicode/uchar.h"
+#include "third_party/icu/source/common/unicode/utf16.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -32,7 +35,9 @@ bool ParseRequest(const std::string& line,
     Fail(error, ErrorCode::kBadRequest, "Request line is too long");
     return false;
   }
-  auto value = base::JSONReader::Read(line, base::JSON_PARSE_RFC);
+  // Requests are flat; a small depth limit rejects nesting bombs.
+  auto value =
+      base::JSONReader::Read(line, base::JSON_PARSE_RFC, kMaxRequestDepth);
   if (!value || !value->is_dict()) {
     Fail(error, ErrorCode::kBadRequest, "Request must be a JSON object");
     return false;
@@ -110,8 +115,66 @@ bool IsValidClientName(const std::string& value) {
          });
 }
 
+bool IsSafeDisplayText(std::u16string_view text) {
+  for (size_t i = 0; i < text.size();) {
+    UChar32 c;
+    U16_NEXT(text, i, text.size(), c);
+    switch (u_charType(c)) {
+      // Controls, line breaks, invisible formatting (zero-width, bidi
+      // overrides and isolates), lone surrogates, and code points with no
+      // defined meaning can hide or reorder text.
+      case U_CONTROL_CHAR:
+      case U_FORMAT_CHAR:
+      case U_LINE_SEPARATOR:
+      case U_PARAGRAPH_SEPARATOR:
+      case U_SURROGATE:
+      case U_UNASSIGNED:
+      case U_PRIVATE_USE_CHAR:
+        return false;
+      default:
+        break;
+    }
+  }
+  return true;
+}
+
+std::string SanitizeUntrustedText(std::string_view text, size_t max_units) {
+  std::u16string utf16 = base::UTF8ToUTF16(text);
+  // Anything that is not safe to display becomes a space, so a page cannot
+  // smuggle hidden or reordered text through a title.
+  std::u16string cleaned;
+  cleaned.reserve(utf16.size());
+  for (size_t i = 0; i < utf16.size();) {
+    const size_t start = i;
+    UChar32 c;
+    U16_NEXT(utf16, i, utf16.size(), c);
+    const std::u16string_view piece =
+        std::u16string_view(utf16).substr(start, i - start);
+    if (IsSafeDisplayText(piece)) {
+      cleaned.append(piece);
+    } else {
+      cleaned.push_back(u' ');
+    }
+  }
+  std::u16string collapsed = base::CollapseWhitespace(
+      cleaned, /*trim_sequences_with_line_breaks=*/true);
+  base::TrimWhitespace(collapsed, base::TRIM_ALL, &collapsed);
+  if (collapsed.size() > max_units) {
+    collapsed.resize(max_units);
+    // Do not leave half of a surrogate pair.
+    if (!collapsed.empty() && U16_IS_LEAD(collapsed.back())) {
+      collapsed.pop_back();
+    }
+  }
+  return base::UTF16ToUTF8(collapsed);
+}
+
 bool IsValidTaskName(const std::string& value) {
-  return !value.empty() && base::UTF8ToUTF16(value).size() <= 256;
+  // Shown in the consent dialog and in trusted browser UI, so it must be short
+  // plain text that cannot be disguised or made to read as something else.
+  const std::u16string name = base::UTF8ToUTF16(value);
+  return !name.empty() && name.size() <= kMaxTaskNameUnits &&
+         IsSafeDisplayText(name) && name.front() != u' ' && name.back() != u' ';
 }
 
 bool IsValidOrigin(const std::string& value) {
@@ -128,7 +191,9 @@ bool IsKnownMethod(const std::string& value) {
   return value == "hello" || value == "session.close" ||
          value == "space.create" || value == "space.createTab" ||
          value == "space.observe" || value == "space.setAction" ||
-         value == "space.status" || value == "space.finish";
+         value == "space.status" || value == "space.finish" ||
+         value == "space.navigate" || value == "space.moveMouse" ||
+         value == "space.click";
 }
 
 bool IsValidSessionId(const std::string& value) {

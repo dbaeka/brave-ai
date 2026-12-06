@@ -6,6 +6,8 @@
 #ifndef BRAVE_BROWSER_AI_CHAT_AI_CHAT_AGENT_PROFILE_HELPER_H_
 #define BRAVE_BROWSER_AI_CHAT_AI_CHAT_AGENT_PROFILE_HELPER_H_
 
+#include <string>
+
 #include "base/functional/callback.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 
@@ -31,7 +33,19 @@ namespace ai_chat {
 
 void OpenBrowserWindowForAIChatAgentProfile(Profile& from_profile);
 
+// Opens a window for the isolated agent profile named `slug` ("" is the
+// default one), creating it if needed. Each agent profile keeps its own
+// cookies and sessions. `slug` must satisfy
+// brave::IsValidAIChatAgentProfileSlug.
+void OpenBrowserWindowForAIChatAgentProfile(Profile& from_profile,
+                                            const std::string& slug);
+
 #if !BUILDFLAG(IS_ANDROID)
+// Loads (creating if needed) the agent profile named `slug` without opening a
+// window. `callback` gets nullptr on failure.
+void GetOrCreateAIChatAgentProfile(const std::string& slug,
+                                   base::OnceCallback<void(Profile*)> callback);
+
 void OpenBrowserWindowForAIChatAgentProfileForTesting(
     Profile& from_profile,
     base::OnceCallback<void(BrowserWindowInterface*)> callback);
