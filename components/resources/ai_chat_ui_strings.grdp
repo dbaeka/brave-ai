@@ -982,7 +982,7 @@
     Need your action
   </message>
   <message name="IDS_AGENT_SPACE_RESUME_REFUSED" desc="Shown when the user asks to return control to an agent but the task can no longer be resumed">
-    Couldn’t return control. This task can’t be resumed.
+    Couldn’t return control yet. Let the page finish loading, then try again.
   </message>
   <message name="IDS_AGENT_OVERLAY_AGENT_CONTROL" desc="Status line in the floating control bar while an agent controls the window">
     Agent is in control

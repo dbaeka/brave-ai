@@ -524,7 +524,10 @@ IN_PROC_BROWSER_TEST_F(ContentAgentToolProviderBrowserTest,
   base::test::TestFuture<tabs::TabHandle> future;
   registry.CreateTab(owner, task, future.GetCallback());
   ASSERT_TRUE(registry.PauseForUser(task));
-  ASSERT_TRUE(registry.ResumeFromUser(task));
+  // Return is refused while a page of the space is still loading; the user
+  // presses it again once it has.
+  ASSERT_TRUE(
+      base::test::RunUntil([&] { return registry.ResumeFromUser(task); }));
   EXPECT_FALSE(future.Take().Get());
 
   base::test::TestFuture<tabs::TabHandle> next_future;

@@ -791,8 +791,8 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
 }
 
 // Opening a space swaps it in for the window the user is in, so there is one
-// window at a time: theirs comes back with Back, when the agent gets control
-// again, when the space is stopped, and when the space's window closes.
+// window at a time: theirs comes back with Back, when the space is stopped,
+// and when the space's window closes (not when the agent gets control again).
 IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
                        OpeningASpaceSwapsItInForTheUsersWindow) {
   const actor::TaskId task = AddSpace(u"Research");
@@ -816,12 +816,16 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   EXPECT_FALSE(space_window->GetWindow()->IsVisible());
   EXPECT_FALSE(workspaces::AgentSpacesModel::CanGoBack(space_window));
 
-  // Returning control to the agent does the same.
+  // Returning control to the agent does NOT send the user away: they stay in
+  // the space and watch, and leave with Back to my window when they choose.
   ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
   ASSERT_TRUE(registry_->PauseForUser(task));
   ASSERT_TRUE(registry_->ResumeFromUser(task));
+  EXPECT_TRUE(space_window->GetWindow()->IsVisible());
+  EXPECT_FALSE(browser()->GetWindow()->IsVisible());
+  EXPECT_TRUE(workspaces::AgentSpacesModel::CanGoBack(space_window));
+  ASSERT_TRUE(workspaces::AgentSpacesModel::GoBack(space_window));
   EXPECT_TRUE(browser()->GetWindow()->IsVisible());
-  EXPECT_FALSE(space_window->GetWindow()->IsVisible());
 
   // Stopping the agent keeps the space up and gives the user's window back.
   ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
@@ -892,6 +896,29 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
     names.insert(entry.space.name);
   }
   EXPECT_EQ(names, (std::set<std::u16string>{u"Space 1", u"Space 2"}));
+}
+
+// The overview's close button must be inside the pane at every window width,
+// however many header buttons that leaves no room for.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       OverviewCloseButtonStaysInViewAtAnyWidth) {
+  ASSERT_FALSE(AddSpace(u"Task").is_null());
+  agent_browser_->GetWindow()->Show();
+  auto* pane = workspaces::AgentSpacesPane::Show(agent_browser_);
+  ASSERT_TRUE(pane);
+  for (const int width : {1500, 1180, 900, 700, 520}) {
+    SCOPED_TRACE(width);
+    agent_browser_->GetWindow()->SetBounds(gfx::Rect(0, 0, width, 800));
+    base::RunLoop().RunUntilIdle();
+    pane->DeprecatedLayoutImmediately();
+    views::View* close = pane->GetCloseButtonForTesting();
+    ASSERT_TRUE(close->GetVisible());
+    const gfx::Rect in_pane = views::View::ConvertRectToTarget(
+        close->parent(), pane, close->bounds());
+    EXPECT_TRUE(pane->GetLocalBounds().Contains(in_pane))
+        << "pane " << pane->GetLocalBounds().ToString() << " close "
+        << in_pane.ToString();
+  }
 }
 
 // Brave restores the last session by default; an AI browsing profile must not,

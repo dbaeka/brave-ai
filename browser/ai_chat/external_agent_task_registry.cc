@@ -755,19 +755,24 @@ bool ExternalAgentTaskRegistry::ResumeFromUser(actor::TaskId task_id) {
   if (!task || !task->IsUnderUserControl()) {
     return false;
   }
+  // The user may be mid-way through something (a login that hops between
+  // sites, say): handing the page back while it is still loading would stall
+  // it under the agent's navigation rules.
+  for (const tabs::TabHandle& handle : tasks_.at(task_id).tabs) {
+    tabs::TabInterface* tab = handle.Get();
+    if (tab && tab->GetContents() && tab->GetContents()->IsLoading()) {
+      return false;
+    }
+  }
   task->Resume();
   task = actor_service_->GetTask(task_id);
   if (!task || !task->IsUnderActorControl()) {
     return false;
   }
-  // The agent works on in the background again: the window the user was
-  // looking at goes away, back to what they were doing.
+  // The agent carries on in the window the user is looking at: they stay
+  // where they are and watch, and go back to their own window when they
+  // choose ("Back to my window"), not when they hand the space back.
   tasks_.at(task_id).attention.clear();
-  if (BrowserWindowInterface* window = SpaceWindow(task_id)) {
-    // Bring the user's window back first, so there is always one in front.
-    RestoreUserWindow(task_id);
-    window->GetWindow()->Hide();
-  }
   spaces_changed_callbacks_.Notify();
   return true;
 }

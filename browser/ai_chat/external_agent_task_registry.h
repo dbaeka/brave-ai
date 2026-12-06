@@ -156,8 +156,8 @@ class ExternalAgentTaskRegistry : public KeyedService {
 
   // Trusted browser UI only. Opening a space swaps it in for the window the
   // user was in, so they see one window at a time: `user_window` is hidden
-  // while the space is up and comes back when control returns to the agent,
-  // when the space is stopped or closed, or on RestoreUserWindow().
+  // while the space is up and comes back when the space is stopped or closed,
+  // or on RestoreUserWindow() (the user's choice: Back to my window).
   void SetUserWindow(actor::TaskId task_id,
                      BrowserWindowInterface* user_window);
   bool HasUserWindow(actor::TaskId task_id) const;
@@ -168,6 +168,8 @@ class ExternalAgentTaskRegistry : public KeyedService {
 
   // Called only by trusted browser UI, never by an agent request.
   bool PauseForUser(actor::TaskId task_id);
+  // Hands the space back to the agent. Refused while one of its pages is still
+  // loading. The user stays in the space; nothing is hidden or restored.
   bool ResumeFromUser(actor::TaskId task_id);
   bool StopForUser(actor::TaskId task_id);
   // Ends the space for good: stops the agent if one is driving it, brings back
