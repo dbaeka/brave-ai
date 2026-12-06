@@ -44,6 +44,8 @@ AgentSpaceMenuRow::AgentSpaceMenuRow(Entry entry,
     : entry_(std::move(entry)), from_(from), on_opened_(std::move(on_opened)) {
   using SpaceState = ai_chat::ExternalAgentTaskRegistry::SpaceState;
   set_context_menu_controller(this);
+  // The row's hover tint covers its buttons too.
+  SetNotifyEnterExitOnChild(true);
   if (entry_.NeedsAttention()) {
     SetBackground(views::CreateRoundedRectBackground(
         nala::kColorSystemfeedbackWarningBackground, kRowRadius));

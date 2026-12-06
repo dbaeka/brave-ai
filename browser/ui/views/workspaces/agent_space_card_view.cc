@@ -202,6 +202,10 @@ AgentSpaceCardView::AgentSpaceCardView(Entry entry,
       on_activate_(std::move(on_activate)),
       on_opened_(std::move(on_opened)) {
   set_context_menu_controller(this);
+  // Hover is the whole card, buttons included: without this, moving onto the
+  // close button or the controls counts as leaving the card, and they vanish
+  // under the pointer.
+  SetNotifyEnterExitOnChild(true);
   SetFocusBehavior(FocusBehavior::ALWAYS);
   SetAccessibleRole(ax::mojom::Role::kButton);
   views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(),
@@ -363,6 +367,10 @@ std::u16string AgentSpaceCardView::GetSubtitleForTesting() const {
 
 views::View* AgentSpaceCardView::GetControlsForTesting() const {
   return thumbnail_->controls();
+}
+
+views::View* AgentSpaceCardView::GetCloseButtonForTesting() const {
+  return thumbnail_->close_button();
 }
 
 int AgentSpaceCardView::CalculateHeightForWidth(int width) const {

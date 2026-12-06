@@ -74,6 +74,7 @@ class AgentSpaceCardView : public views::View,
 
   std::u16string GetSubtitleForTesting() const;
   views::View* GetControlsForTesting() const;
+  views::View* GetCloseButtonForTesting() const;
   void SetHoveredForTesting(bool hovered) { SetHovered(hovered); }
   bool HasPreviewForTesting() const { return preview_ != nullptr; }
   bool HasPreviewImageForTesting() const { return !preview_image_.isNull(); }

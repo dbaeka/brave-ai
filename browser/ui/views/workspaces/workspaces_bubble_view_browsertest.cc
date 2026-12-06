@@ -47,6 +47,7 @@
 #include "chrome/browser/actor/actor_task.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/side_panel/side_panel_ui.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_features.h"
 #include "chrome/common/pref_names.h"
@@ -80,6 +81,7 @@
 #include "ui/views/test/button_test_api.h"
 #include "ui/views/view_utils.h"
 #include "ui/views/widget/any_widget_observer.h"
+#include "ui/views/widget/root_view.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
 #include "url/origin.h"
@@ -898,6 +900,34 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   EXPECT_EQ(names, (std::set<std::u16string>{u"Space 1", u"Space 2"}));
 }
 
+// The close button appears when the pointer is on the card and must stay while
+// the pointer is on the button itself, not vanish as it is reached.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       CardKeepsItsCloseButtonWhilePointerIsOnIt) {
+  ASSERT_FALSE(AddSpace(u"Task").is_null());
+  agent_browser_->GetWindow()->Show();
+  auto* pane = workspaces::AgentSpacesPane::Show(agent_browser_);
+  ASSERT_TRUE(pane);
+  base::RunLoop().RunUntilIdle();
+  pane->DeprecatedLayoutImmediately();
+  auto* card = pane->GetCardForTesting(0);
+  views::View* close = card->GetCloseButtonForTesting();
+  ASSERT_FALSE(close->GetVisible()) << "Nothing hovers the card yet.";
+
+  auto* root =
+      static_cast<views::internal::RootView*>(card->GetWidget()->GetRootView());
+  const auto move_to = [&](views::View* target) {
+    gfx::Point point = target->GetLocalBounds().CenterPoint();
+    views::View::ConvertPointToWidget(target, &point);
+    root->OnMouseMoved(ui::MouseEvent(ui::EventType::kMouseMoved, point, point,
+                                      ui::EventTimeForNow(), 0, 0));
+  };
+  move_to(card);
+  EXPECT_TRUE(close->GetVisible()) << "The pointer is on the card.";
+  move_to(close);
+  EXPECT_TRUE(close->GetVisible()) << "The pointer is on the button.";
+}
+
 // The overview's close button must be inside the pane at every window width,
 // however many header buttons that leaves no room for.
 IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
@@ -1075,8 +1105,37 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
   pane->GetCardForTesting(3)->SetHoveredForTesting(true);
   capture(agent_widget, "overview-hover-stopped");
   pane->GetCardForTesting(3)->SetHoveredForTesting(false);
+  // No side panel, as in a normal window: the pane must not run under the
+  // sidebar strip.
+  SidePanelUI::From(agent_browser_)->Close();
+  capture(agent_widget, "overview-no-sidepanel");
   agent_browser_->GetWindow()->SetBounds(gfx::Rect(40, 40, 720, 760));
   capture(agent_widget, "overview-narrow");
+
+  // The on-page overlay: the agent working, and the agent waiting for the user.
+  workspaces::AgentSpacesModel model(base::DoNothing());
+  const std::vector<std::pair<actor::TaskId, std::string>> spaces = {
+      {a, "space-agent-control"}, {b, "space-needs-you"}};
+  for (const auto& [id, name] : spaces) {
+    for (const auto& entry : model.GetEntries()) {
+      if (entry.space.id != id) {
+        continue;
+      }
+      ASSERT_TRUE(workspaces::AgentSpacesModel::Activate(entry, browser()));
+      BrowserWindowInterface* window = registry_->GetSpaceWindow(id);
+      ASSERT_TRUE(window);
+      views::Widget* space_widget =
+          BrowserView::GetBrowserViewForBrowser(window)->GetWidget();
+      capture(space_widget, name);
+      if (id == b) {
+        // The user presses Return: the agent is back in control, and the
+        // overlay's glow and dots must come back with it.
+        ASSERT_TRUE(registry_->ResumeFromUser(id));
+        capture(space_widget, "space-after-return");
+      }
+      ASSERT_TRUE(workspaces::AgentSpacesModel::GoBack(window));
+    }
+  }
 }
 
 // Columns follow the width, between one and four.

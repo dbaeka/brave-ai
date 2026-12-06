@@ -168,8 +168,10 @@ class ExternalAgentTaskRegistry : public KeyedService {
 
   // Called only by trusted browser UI, never by an agent request.
   bool PauseForUser(actor::TaskId task_id);
-  // Hands the space back to the agent. Refused while one of its pages is still
-  // loading. The user stays in the space; nothing is hidden or restored.
+  // Hands the space back to the agent. Refused only while a navigation of one
+  // of its tabs is still waiting for its response (a redirect in flight); a
+  // page that keeps loading subresources does not count. The user stays in the
+  // space; nothing is hidden or restored.
   bool ResumeFromUser(actor::TaskId task_id);
   bool StopForUser(actor::TaskId task_id);
   // Ends the space for good: stops the agent if one is driving it, brings back

@@ -756,11 +756,14 @@ bool ExternalAgentTaskRegistry::ResumeFromUser(actor::TaskId task_id) {
     return false;
   }
   // The user may be mid-way through something (a login that hops between
-  // sites, say): handing the page back while it is still loading would stall
-  // it under the agent's navigation rules.
+  // sites, say): handing the page back while a navigation is still waiting for
+  // its response would stall it under the agent's navigation rules. Only that
+  // counts: pages like ChatGPT never stop loading subresources, and must not
+  // keep the user from handing the space back.
   for (const tabs::TabHandle& handle : tasks_.at(task_id).tabs) {
     tabs::TabInterface* tab = handle.Get();
-    if (tab && tab->GetContents() && tab->GetContents()->IsLoading()) {
+    if (tab && tab->GetContents() &&
+        tab->GetContents()->IsWaitingForResponse()) {
       return false;
     }
   }
