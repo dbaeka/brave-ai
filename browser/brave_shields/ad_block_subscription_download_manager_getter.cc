@@ -14,6 +14,8 @@
 #include "base/scoped_observation.h"
 #include "base/task/task_traits.h"
 #include "base/task/thread_pool.h"
+#include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
+#include "brave/components/constants/ai_chat_agent_profile.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/background_download_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
@@ -76,6 +78,23 @@ AdBlockSubscriptionDownloadManager* MaybeGetDownloadManager() {
   auto* profile =
       profile_manager->GetProfileByPath(profile_manager->user_data_dir().Append(
           profile_manager->GetInitialProfileDir()));
+  if (!profile) {
+    // The initial ("Default") profile is not loaded when the user only uses
+    // another profile; list downloads then go through that profile instead of
+    // never starting.
+    for (Profile* loaded : profile_manager->GetLoadedProfiles()) {
+      if (!loaded->IsRegularProfile()) {
+        continue;
+      }
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+      if (brave::IsAIChatAgentProfilePath(loaded->GetPath())) {
+        continue;
+      }
+#endif
+      profile = loaded;
+      break;
+    }
+  }
   if (profile) {
     return AdBlockSubscriptionDownloadManagerFactory::GetInstance()->GetForKey(
         profile->GetProfileKey());
