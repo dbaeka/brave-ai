@@ -45,11 +45,14 @@
 #include "chrome/browser/actor/actor_keyed_service.h"
 #include "chrome/browser/actor/actor_keyed_service_factory.h"
 #include "chrome/browser/actor/actor_task.h"
+#include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_features.h"
+#include "chrome/common/pref_names.h"
 #include "components/actor/core/actor_features.h"
 #include "components/grit/brave_components_strings.h"
+#include "components/prefs/pref_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "ui/views/window/dialog_delegate.h"
 #endif
@@ -889,6 +892,14 @@ IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
     names.insert(entry.space.name);
   }
   EXPECT_EQ(names, (std::set<std::u16string>{u"Space 1", u"Space 2"}));
+}
+
+// Brave restores the last session by default; an AI browsing profile must not,
+// or its first window brings back every space window of earlier runs.
+IN_PROC_BROWSER_TEST_F(AgentSpacesOverviewBrowserTest,
+                       AgentProfileNeverRestoresALastSession) {
+  EXPECT_EQ(profile_->GetPrefs()->GetInteger(::prefs::kRestoreOnStartup),
+            SessionStartupPref::kPrefValueNewTab);
 }
 
 // Closing a space ends it, closes its window and gives the user's window back.

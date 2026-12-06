@@ -34,6 +34,7 @@
 #include "brave/components/tor/buildflags/buildflags.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile_attributes_entry.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/profiles/profile_selections.h"
@@ -194,6 +195,17 @@ size_t BraveProfileManager::GetNumberOfProfiles() {
 }
 
 void BraveProfileManager::InitProfileUserPrefs(Profile* profile) {
+#if BUILDFLAG(ENABLE_BRAVE_AI_CHAT_AGENT_PROFILE)
+  if (ai_chat::features::IsAIChatAgentProfileEnabled() &&
+      brave::IsAIChatAgentProfilePath(profile->GetPath())) {
+    // Brave restores the last session by default. A space is a window that
+    // lives as long as its task, so the first window an AI browsing profile
+    // opens must not bring back every window of earlier runs.
+    profile->GetPrefs()->SetInteger(::prefs::kRestoreOnStartup,
+                                    SessionStartupPref::kPrefValueNewTab);
+  }
+#endif
+
   // migrate obsolete plugin prefs to temporary migration pref because otherwise
   // they get deleteed by PrefProvider before we can migrate them in
   // BravePrefProvider
