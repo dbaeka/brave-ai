@@ -9,7 +9,7 @@ Folder `brave-ai-checkpoint` in the owner's Google Drive (the account `dbaeka` s
 | File | What it is |
 | --- | --- |
 | `release-out.tar.zst` | `out/Release_arm64`: the everyday build's objects plus siso's state (about 2.5 GB compressed). |
-| `component-out.tar.zst` | `out/Component_arm64`: the test/dev build used for `brave_browser_tests` (large; see its size in `sizes.txt`). |
+| `component-parts/component-out.tar.zst.part-NN` | `out/Component_arm64`, the test/dev build used for `brave_browser_tests`: one 14 GB archive split into 2 GiB parts, because Drive's finalisation of a single 14 GB upload kept failing. `SHA256SUMS-parts` is in the same folder. |
 | `brave-ai-app.tar.zst` | The signed `Brave AI.app` exactly as installed (no profile data). |
 | `manifest.txt` | brave-core commit, Chromium ref, Xcode/node/macOS versions, the release `args.gn`. |
 | `uncommitted-brave-core.diff` | brave-core changes that were not in git when the checkpoint was made. |
@@ -37,7 +37,9 @@ cd ~/brave-ai-checkpoint && shasum -a 256 -c SHA256SUMS
 3. **Builds.** From `/Users/dbaeka/brave-ai-build/src/out`:
    ```bash
    zstd -dc ~/brave-ai-checkpoint/release-out.tar.zst | tar -xf -
-   zstd -dc ~/brave-ai-checkpoint/component-out.tar.zst | tar -xf -   # only if you need tests
+   # only if you need tests (checks the parts first, then streams them)
+   (cd ~/brave-ai-checkpoint/component-parts && shasum -a 256 -c SHA256SUMS-parts)
+   cat ~/brave-ai-checkpoint/component-parts/component-out.tar.zst.part-* | zstd -dc | tar -xf -
    ```
 4. **Rebuild** (only changed files recompile): `tools/brave-ai-build/sync-and-build-release.sh`. If gn reports changed arguments, run `buildtools/mac/gn gen out/Release_arm64` first.
 5. **Install**: quit the running browser, then `BRAVE_AI_SIGN_IDENTITY="Apple Development: you@example.com (TEAMID)" tools/brave-ai-build/install-release.sh`. Or unpack `brave-ai-app.tar.zst` into `~/Applications` to get the exact app from the checkpoint.
@@ -47,8 +49,11 @@ cd ~/brave-ai-checkpoint && shasum -a 256 -c SHA256SUMS
 ```bash
 tools/brave-ai-build/make-checkpoint.sh                 # release build, app, manifest, scripts
 tools/brave-ai-build/add-component-to-checkpoint.sh     # adds the component build
-rclone copy ~/brave-ai-checkpoint gdrive:brave-ai-checkpoint --progress
-rclone check ~/brave-ai-checkpoint gdrive:brave-ai-checkpoint --one-way
+rclone copy ~/brave-ai-checkpoint gdrive:brave-ai-checkpoint --exclude 'parts/**' --progress
+rclone copy ~/brave-ai-checkpoint/parts gdrive:brave-ai-checkpoint/component-parts --progress
+rclone check ~/brave-ai-checkpoint/parts gdrive:brave-ai-checkpoint/component-parts --one-way
 ```
+
+rclone's shared Google client is rate limited for everyone. If uploads fail with `rateLimitExceeded`, create your own OAuth client ID (<https://rclone.org/drive/#making-your-own-client-id>) and add `client_id`/`client_secret` to the `gdrive` remote.
 
 `make-checkpoint.sh` recreates `~/brave-ai-checkpoint` from scratch, so run the component script afterwards. Do not build or run tests in `out/` while an archive is being written.
